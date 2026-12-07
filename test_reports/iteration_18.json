@@ -1,0 +1,18 @@
+{
+  "summary": "Tested group-delete semantics (only-in-group contacts deleted, multi-group contacts kept and lose only that group id), delete-preview, ungrouped count/delete, DELETE /contacts/{id} route order, cross-user isolation, and the UI flows (group delete confirm/cancel/toast, 'Delete numbers without group' with none and with some). Also re-ran regressions: test_contact_groups_multi (8/8) and the Send page Contact Groups tab. Everything passed. qatest had 0 contacts and 0 groups before and after, and all test data was removed.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "_ungrouped filter", "issue": "Only matches groupIds missing or [] — a contact with groupIds:null, or one whose ids all point to groups that were deleted, would not count as ungrouped. The DB currently has none of these (checked), so this is only a future-proofing note."}
+  ]},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": [
+    {"screen": "Contacts", "issues": ["Success toast after deleting ungrouped says 'Deleted 1 contacts without a group' (plural used for 1). Cosmetic only.", "Confirms use the native window.confirm rather than the app's AlertDialog. It works, but it doesn't match the app's look."]}
+  ]},
+  "test_report_links": ["/app/backend/tests/test_group_delete_ungrouped.py", "/app/test_reports/pytest/iter18_group_delete.xml"],
+  "action_items": ["Optional: pluralise the ungrouped-delete message", "Optional: also treat groupIds null as ungrouped"],
+  "critical_code_review_comments": ["Group delete is not atomic: the group doc is deleted first, then delete_many and update_many run. If the process crashes in between, contacts are left with dangling group ids. This is low risk.", "Preview counts and the actual delete can drift under concurrent edits. This is acceptable."],
+  "updated_files": ["/app/backend/tests/test_group_delete_ungrouped.py"],
+  "success_rate": {"backend": "100% (4/4 new + 8/8 regression)", "frontend": "100%"},
+  "seed_data_creation": "Temporary TEST_ groups and contacts on qatest, plus one TEST_ contact on qaadmin for the isolation check. All of it was deleted by id.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with: pytest tests/test_group_delete_ungrouped.py -p no:randomly (the tests depend on each other in order). qatest has 0 contacts, so DELETE /contacts/ungrouped is safe to call on it."
+}

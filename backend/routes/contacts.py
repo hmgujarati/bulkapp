@@ -172,8 +172,10 @@ def _only_in_group(user_id: str, group_id: str) -> dict:
     return {"userId": user_id, "groupIds": {"$size": 1, "$all": [group_id]}}
 
 
-def _ungrouped(user_id: str) -> dict:
-    return {"userId": user_id, "$or": [{"groupIds": {"$exists": False}}, {"groupIds": {"$size": 0}}]}
+async def _ungrouped(user_id: str) -> dict:
+    """No group at all, or only ids of groups that no longer exist."""
+    existing = await db.contact_groups.distinct("id", {"userId": user_id})
+    return {"userId": user_id, "groupIds": {"$nin": existing}}
 
 
 @router.get("/groups/{group_id}/delete-preview")
@@ -188,14 +190,15 @@ async def preview_group_delete(group_id: str, current_user=Depends(get_current_u
 
 @router.get("/ungrouped/count")
 async def count_ungrouped_contacts(current_user=Depends(get_current_user)):
-    return {"count": await db.contacts.count_documents(_ungrouped(current_user.userId))}
+    return {"count": await db.contacts.count_documents(await _ungrouped(current_user.userId))}
 
 
 @router.delete("/ungrouped")
 async def delete_ungrouped_contacts(current_user=Depends(get_current_user)):
     """Delete every contact that is not in any group."""
-    result = await db.contacts.delete_many(_ungrouped(current_user.userId))
-    return {"message": f"Deleted {result.deleted_count} contacts without a group", "deleted": result.deleted_count}
+    result = await db.contacts.delete_many(await _ungrouped(current_user.userId))
+    n = result.deleted_count
+    return {"message": f"Deleted {n} contact{'' if n == 1 else 's'} without a group", "deleted": n}
 
 
 @router.post("/groups/recipients")
