@@ -145,7 +145,8 @@ async def delete_contact_group(
     group_id: str,
     current_user=Depends(get_current_user)
 ):
-    """Delete a contact group (contacts stay, they're just removed from this group)"""
+    """Delete a group. Contacts only in this group are deleted; contacts that are
+    also in other groups stay and just leave this group."""
     result = await db.contact_groups.delete_one({
         "id": group_id,
         "userId": current_user.userId
@@ -154,13 +155,47 @@ async def delete_contact_group(
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Group not found")
     
-    # Remove group reference from contacts
-    await db.contacts.update_many(
+    deleted = await db.contacts.delete_many(_only_in_group(current_user.userId, group_id))
+    kept = await db.contacts.update_many(
         {"userId": current_user.userId, "groupIds": group_id},
         {"$pull": {"groupIds": group_id}}
     )
     
-    return {"message": "Group deleted"}
+    return {
+        "message": "Group deleted",
+        "contactsDeleted": deleted.deleted_count,
+        "contactsKept": kept.modified_count,
+    }
+
+
+def _only_in_group(user_id: str, group_id: str) -> dict:
+    return {"userId": user_id, "groupIds": {"$size": 1, "$all": [group_id]}}
+
+
+def _ungrouped(user_id: str) -> dict:
+    return {"userId": user_id, "$or": [{"groupIds": {"$exists": False}}, {"groupIds": {"$size": 0}}]}
+
+
+@router.get("/groups/{group_id}/delete-preview")
+async def preview_group_delete(group_id: str, current_user=Depends(get_current_user)):
+    """How many contacts would be deleted vs kept if this group is deleted."""
+    if not await db.contact_groups.find_one({"id": group_id, "userId": current_user.userId}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Group not found")
+    only_here = await db.contacts.count_documents(_only_in_group(current_user.userId, group_id))
+    total = await db.contacts.count_documents({"userId": current_user.userId, "groupIds": group_id})
+    return {"contactsDeleted": only_here, "contactsKept": total - only_here}
+
+
+@router.get("/ungrouped/count")
+async def count_ungrouped_contacts(current_user=Depends(get_current_user)):
+    return {"count": await db.contacts.count_documents(_ungrouped(current_user.userId))}
+
+
+@router.delete("/ungrouped")
+async def delete_ungrouped_contacts(current_user=Depends(get_current_user)):
+    """Delete every contact that is not in any group."""
+    result = await db.contacts.delete_many(_ungrouped(current_user.userId))
+    return {"message": f"Deleted {result.deleted_count} contacts without a group", "deleted": result.deleted_count}
 
 
 @router.post("/groups/recipients")

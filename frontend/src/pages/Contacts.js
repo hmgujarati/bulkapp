@@ -209,13 +209,30 @@ const Contacts = ({ user, onLogout }) => {
   };
 
   const handleDeleteGroup = async (groupId) => {
-    if (!window.confirm('Delete this group? The contacts stay saved, they are only removed from this group.')) return;
     try {
-      await api.delete(`/contacts/groups/${groupId}`);
-      toast.success('Group deleted');
+      const { data: p } = await api.get(`/contacts/groups/${groupId}/delete-preview`);
+      const msg = `Delete this group?\n\n` +
+        `• ${p.contactsDeleted} contact(s) only in this group will be DELETED.\n` +
+        `• ${p.contactsKept} contact(s) also in other groups will stay.`;
+      if (!window.confirm(msg)) return;
+      const { data } = await api.delete(`/contacts/groups/${groupId}`);
+      toast.success(`Group deleted — ${data.contactsDeleted} contact(s) deleted, ${data.contactsKept} kept in other groups`);
       loadData();
     } catch (error) {
-      toast.error('Failed to delete group');
+      toast.error(error.response?.data?.detail || 'Failed to delete group');
+    }
+  };
+
+  const handleDeleteUngrouped = async () => {
+    try {
+      const { data: c } = await api.get('/contacts/ungrouped/count');
+      if (!c.count) { toast.info('Every contact is in a group — nothing to delete'); return; }
+      if (!window.confirm(`Delete ${c.count} contact(s) that are not in any group? This cannot be undone.`)) return;
+      const { data } = await api.delete('/contacts/ungrouped');
+      toast.success(data.message);
+      loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to delete contacts');
     }
   };
 
@@ -263,9 +280,12 @@ const Contacts = ({ user, onLogout }) => {
             <h1 className="text-3xl sm:text-4xl font-bold text-slate-900">Contacts</h1>
             <p className="text-slate-600 mt-1">Manage contacts and auto birthday/anniversary wishes</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setShowSettingsDialog(true)} data-testid="settings-btn">
               <Settings className="w-4 h-4 mr-2" /> Settings
+            </Button>
+            <Button variant="outline" className="text-red-600 hover:text-red-700" onClick={handleDeleteUngrouped} data-testid="delete-ungrouped-btn">
+              <Trash2 className="w-4 h-4 mr-2" /> Delete numbers without group
             </Button>
             <Button variant="outline" onClick={() => openImport()} data-testid="import-btn">
               <Upload className="w-4 h-4 mr-2" /> Import
