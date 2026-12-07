@@ -1,0 +1,36 @@
+{
+  "summary": "Tested duplicate-number handling for contact import, manual add and edit. Backend, new file test_contact_duplicates.py (9/9 pass): bulk-import removes repeats of the same number written in different formats (9876543210 / +91 98765 43210 / 09876543210 / 919876543210, and UAE 50xxxxxxx with CC 971 plus +971...). duplicatesInFile is 4, the group has each number once and contactCount is 2. A re-import in a second request ('chunk') with another format creates nothing new. Manual POST of a saved number in any format returns 409 'X is already saved as ...'. PUT to another contact's number returns 409, PUT with the contact's own number in a different format returns 200, and PUT with an invalid number returns 400. Regression: company_import, groups_multi, group_delete_ungrouped and invalid_phone pass (25/25). UI: on a file whose rows have country codes, the preview, the 'N duplicate numbers removed' note, the Import button count and the toast are all correct. A 1600-row CSV, where row 1500 repeats row 5 as '+91 ...' with a blank name, gave 'Import 1599 Contacts'. After import the group has 1599 contacts, the number appears once and keeps the name TEST_Big4, so a blank later name did not wipe it. Add Contact with a saved number shows the backend 409 detail as an error toast (handleSaveContact uses error.response.data.detail). Editing to a saved number shows the 409 detail, and editing to an invalid number shows the 400 detail. Send recipients across 2 groups that share a number: 5 total, 4 unique, 1 duplicate removed. FOUND 1 BUG (frontend): the Country Code / Name / Company column is not detected when that cell is blank in the FIRST data row. In that case the UAE duplicate is not removed and the local UAE row is rejected as invalid.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/contacts/bulk-import", "issue": "The server-side dedupe (rows[phone] = c) replaces the whole row. A later repeat with a blank name wipes the earlier name: a direct API call stored the UAE contact with name ''. The UI is fine because dedupeRows merges first, but API clients and any path that skips dedupeRows lose data. The backend should merge non-blank fields the same way."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ImportContactsDialog readRows", "issue": "Column detection uses Object.keys(rows[0]). XLSX sheet_to_json leaves out keys for empty cells, so if the first data row has a blank Country Code (normal for a '+91...' number, as the sample's own instructions suggest), codeCol is null for the whole file. The same happens with a blank Name or Company. Repro: CSV 'Name,Phone,Country Code,Company Name' / 'TEST_Ravi,98xxxxxxxx,,TEST_Co' / ... / 'TEST_Ahmed,503255097,971,TEST_AECo' / ',+971503255097,,'. The preview shows 3 numbers instead of 2. The import gives '2 new, 1 invalid skipped', and the UAE contact is saved with no name and no company. Fix: read the headers with sheet_to_json(sheet, {header:1})[0], or use XLSX.utils.sheet_to_json(..., {defval:''}).", "selector": "[data-testid=import-preview]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Add/Edit Contact dialog", "issues": ["DOB / Anniversary use the browser's native date picker (mm/dd/yyyy), not the shadcn calendar. This predates this change.", "The Save/Create submit button and the row edit/delete buttons have no data-testid."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_contact_duplicates.py", "/app/test_reports/pytest/iter20_duplicates.xml"],
+  "action_items": [
+    "HIGH: in ImportContactsDialog readRows, detect columns from the header row (sheet_to_json with {header:1} or {defval:''}), not from the keys of the first data row. Otherwise a blank Country Code, Name or Company in row 1 disables that column for the whole file.",
+    "MINOR: in backend bulk_import, merge non-blank fields of repeated rows instead of replacing them (rows[phone] = {**old, **non-blank new}).",
+    "MINOR: add data-testid to the contact dialog submit button and the row edit/delete buttons."
+  ],
+  "critical_code_review_comments": [
+    "There is no unique index on (userId, phone). Two concurrent creates, or concurrent bulk-import chunks from 2 tabs, can still insert duplicates. Consider a unique index plus handling of DuplicateKeyError.",
+    "The update_contact phone normalisation ignores contact_data.countryCode, unlike create_contact. For a local UAE number edited with country 971 it would fall back to the default country.",
+    "Contacts.js handleDelete shows a generic 'Failed to delete contact' instead of the backend detail."
+  ],
+  "updated_files": ["/app/backend/tests/test_contact_duplicates.py"],
+  "success_rate": {"backend": "100% (9/9 new + 25/25 regression)", "frontend": "~85% (all flows pass except column detection when the first row has a blank cell)"},
+  "seed_data_creation": "Temporary TEST_ groups (TEST_UIDup, TEST_UIDup2, TEST_UIBig with 1599 contacts) and pytest TEST_ groups and contacts. All were deleted by group id or contact id. qatest is back to 0 contacts and 0 groups.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: pytest tests/test_contact_duplicates.py tests/test_contact_company_import.py tests/test_contact_groups_multi.py -p no:randomly. To reproduce the frontend bug, upload a CSV whose first data row has an empty Country Code and a later local UAE row with 971. Sample-download regression was not re-run this iteration (it passed in iteration 19).",
+  "rca of the issue": "readRows -> findColumns(Object.keys(rows[0])). SheetJS sheet_to_json drops empty cells from the row objects, so a column that is blank in row 1 never appears in the keys. Confirmed in node: keys of row 0 = ['Name','Phone','Company Name'], while row 4 still has 'Country Code':'971'."
+}

@@ -433,10 +433,10 @@ const Contacts = ({ user, onLogout }) => {
                           </div>
                         </div>
                         <div className="flex gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => handleOpenContactDialog(contact)}>
+                          <Button variant="ghost" size="sm" onClick={() => handleOpenContactDialog(contact)} data-testid={`contact-edit-btn-${contact.id}`}>
                             <Edit2 className="w-4 h-4" />
                           </Button>
-                          <Button variant="ghost" size="sm" className="text-red-500" onClick={() => handleDeleteContact(contact.id)}>
+                          <Button variant="ghost" size="sm" className="text-red-500" onClick={() => handleDeleteContact(contact.id)} data-testid={`contact-delete-btn-${contact.id}`}>
                             <Trash2 className="w-4 h-4" />
                           </Button>
                         </div>
@@ -566,7 +566,7 @@ const Contacts = ({ user, onLogout }) => {
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setShowContactDialog(false)}>Cancel</Button>
-                <Button type="submit" disabled={formLoading}>
+                <Button type="submit" disabled={formLoading} data-testid="contact-save-btn">
                   {formLoading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                   {editingContact ? 'Update' : 'Create'}
                 </Button>
@@ -600,7 +600,7 @@ const Contacts = ({ user, onLogout }) => {
               </div>
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setShowGroupDialog(false)}>Cancel</Button>
-                <Button type="submit" disabled={formLoading}>{editingGroup ? 'Update' : 'Create'}</Button>
+                <Button type="submit" disabled={formLoading} data-testid="group-save-btn">{editingGroup ? 'Update' : 'Create'}</Button>
               </DialogFooter>
             </form>
           </DialogContent>

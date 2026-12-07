@@ -31,7 +31,7 @@ export const useRecipients = () => {
       const data = await file.arrayBuffer();
       const workbook = XLSX.read(data);
       const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-      const jsonData = XLSX.utils.sheet_to_json(worksheet);
+      const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: '' }); // keep blank cells so every column is detected
 
       if (jsonData.length === 0) {
         toast.error('Excel file is empty');

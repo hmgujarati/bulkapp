@@ -424,7 +424,10 @@ async def bulk_import_contacts(
         if not phone or not is_deliverable(phone):
             errors.append(f"Row {idx + 1}: invalid phone '{c.phone}'")
             continue
-        rows[phone] = c  # repeated number inside the file -> last row wins
+        if phone in rows:  # repeated number inside the file -> later non-blank values win
+            filled = {k: v for k, v in c.model_dump().items() if v not in (None, '', [])}
+            c = rows[phone].model_copy(update=filled)
+        rows[phone] = c
     
     existing = {
         e['phone']: e for e in await db.contacts.find(

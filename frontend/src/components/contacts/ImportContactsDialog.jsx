@@ -44,7 +44,7 @@ const dedupeRows = (rows, dial) => {
 
 const readRows = async (file) => {
   const workbook = XLSX.read(await file.arrayBuffer());
-  const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { raw: false });
+  const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { raw: false, defval: '' });
   if (!rows.length) return { rows: [], codeCol: null };
   const { phoneCol, nameCol, codeCol, companyCol } = findColumns(Object.keys(rows[0]));
   if (!phoneCol) throw new Error('Could not find a phone column');
