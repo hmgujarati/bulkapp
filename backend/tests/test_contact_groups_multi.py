@@ -112,7 +112,7 @@ class TestMultiGroups:
         assert d["imported"] == 0 and d["addedToGroup"] == 3, d
         c = _find(client, AE_PLUS)
         assert len(c) == 1 and set(c[0]["groupIds"]) == {state["A"], b}
-        assert c[0]["name"] == "TEST_ae1"  # existing name not overwritten
+        assert c[0]["name"] == "Y"  # iter19: name from the new file replaces the saved one
         # re-import again -> already there
         r2 = client.post(f"{API}/contacts/bulk-import",
                          json={"contacts": rows, "defaultCountryCode": "+91", "groupIds": [b]}, timeout=60).json()

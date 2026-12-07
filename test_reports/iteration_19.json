@@ -1,0 +1,19 @@
+{
+  "summary": "Tested the contact Company field and the import updates. Backend: create with company (whitespace trimmed), PUT company, search by company, and bulk-import. In bulk-import the new file's name/company replaces the saved one, blank cells keep the saved value, the response counts 'updated', no duplicates are created, and an existing contact gets the target group added. When a number repeats in one file, the last row wins. A number written as +91 with spaces matches the saved number. Also covered: company-only update and an unchanged row, which counts as skipped. UI: the Add/Edit dialog's Company input saves and shows the company badge on the row, and search by company works. The import dialog shows the sample headers. Download sample saves contacts_sample.xlsx, and importing it added 3 new contacts (+919876543210, +971501234567, +447911123456) with the right companies; DOB/Email were also picked up. Re-importing a CSV with 'Business Name,Name,Mobile' and some blank cells updated all 3 (toast: '0 new, 3 name/company updated'). Blank cells kept the old values and company never went into name. A 'Company' header with an import into a new group gave '1 existing added to group, 1 name/company updated'. Regression: on the Send page, an Excel with Company Name placed before Name still used Name, and the Contact Groups tab works. test_contact_groups_multi (8) and test_group_delete_ungrouped (4) pass.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_contact_company_import.py", "/app/test_reports/pytest/iter19_company_import.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Repeated number in one file: only the last row is kept (rows[phone] = c). If that last row has a blank name and an earlier row has a name, the earlier name is lost. This matches the spec ('last row wins') but may surprise users.",
+    "Only name and company of existing contacts are updated on re-import. Email, DOB and anniversary from the new file are ignored. This is by design, but worth telling the user.",
+    "PUT /contacts/{id} still does not run is_deliverable on an edited phone. This predates this change.",
+    "pages/SendMessagesNew.js still uses a naive nameCol (includes('name')), so it would pick 'Company Name'. The file is not routed or imported anywhere, so this is dead code. Consider deleting it."
+  ],
+  "updated_files": ["/app/backend/tests/test_contact_company_import.py", "/app/backend/tests/test_contact_groups_multi.py (test_02 assertion updated: name is now overwritten by the new file, which is the intended new behaviour)"],
+  "success_rate": {"backend": "100% (5/5 new + 12/12 regression)", "frontend": "100%"},
+  "seed_data_creation": "Temporary TEST_ contacts/groups on qatest and the 3 sample contacts. All were deleted by id; qatest is back to 0 contacts and 0 groups.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: pytest tests/test_contact_company_import.py tests/test_contact_groups_multi.py tests/test_group_delete_ungrouped.py -p no:randomly. qatest has 0 contacts and 0 groups. Importing the downloaded sample creates 3 contacts without the TEST_ prefix (Ravi Kumar, Ahmed Ali, John Smith); delete them by id."
+}
