@@ -1,0 +1,23 @@
+{
+  "summary": "Retest of the iteration_16 bug (an invalid number written with +/00 was being re-coded into +91). It is fixed. The helper normalize_phone_number now returns '+digits' for an explicit international number that is not valid. POST /api/contacts with '+9715021305' returns 400. In a bulk import, '+9715021305' and '009715021305' are counted invalid (2) and are not saved under any form (+91971... or +971...). The valid numbers '+971502130500', '971502130500' (same number, so 1 duplicate in the file) and '9876543210' import as +971502130500 and +919876543210, and the group recipients match. POST /api/messages/send (scheduled for 2030, countryCode +91) keeps +971502130500, +447911123456 and +14155550123 unchanged. test_phone_normalization.py prints ALL PASSED. Regression: test_contacts_invalid_phone.py + test_contact_groups_multi.py passed 16/16. Send page: the Contact Groups tab loaded 2 groups with overlapping contacts, showed 2 recipients and a '2 duplicate number(s) removed' toast. Text Input '00971502248213' gives +971502248213 (no +91971). All test data was cleaned up and checked in the DB.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_iter17_intl_invalid.py",
+    "/app/backend/tests/test_contacts_invalid_phone.py",
+    "/app/backend/tests/test_contact_groups_multi.py",
+    "/app/backend/tests/test_phone_normalization.py",
+    "/app/test_reports/pytest/iter17_intl.xml",
+    "/app/test_reports/pytest/iter17_contacts.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Optional: /api/messages/send does not check is_deliverable. An invalid '+...' number sent straight to the API (not through the UI) goes into the campaign as '+digits' and will fail at BizChat. Consider filtering these out or counting them as invalid on the server side too."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter17_intl_invalid.py"],
+  "success_rate": {"backend": "100% (10/10 new + 16/16 regression + script ALL PASSED)", "frontend": "100% (2/2 quick Send page checks)"},
+  "seed_data_creation": "None kept. TEST_ groups, contacts and a scheduled campaign were created and then deleted by id. The DB check showed 0 left.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Phone normalisation regression: cd /app/backend && python tests/test_phone_normalization.py && python -m pytest tests/test_iter17_intl_invalid.py tests/test_contacts_invalid_phone.py tests/test_contact_groups_multi.py -p no:xdist. User qatest@example.com / Test@12345. Send page testids: groups-tab, group-picker-checkbox-{id}, load-groups-btn, text-tab, text-input, parse-text-btn, recipient-count, clear-recipients-btn."
+}
