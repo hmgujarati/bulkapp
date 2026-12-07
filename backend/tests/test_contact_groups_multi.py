@@ -17,9 +17,9 @@ SFX = str(int(TAG, 16) % 10000).zfill(4)
 
 # Numbers unlikely to exist in the real account (built with random suffix)
 IN_LOCAL = f"98765{SFX}1"        # 10-digit Indian local
-AE_PLUS = f"+9715012{SFX}"       # own code with +
-AE_NOPLUS = f"9715013{SFX}"      # own code without +
-AE_00 = f"009715014{SFX}"        # 00 prefix
+AE_PLUS = f"+97150120{SFX}"       # own code with +
+AE_NOPLUS = f"97150130{SFX}"      # own code without +
+AE_00 = f"0097150140{SFX}"        # 00 prefix
 UK_LOCAL = f"791112{SFX}"        # UK local digits, with Country Code column 44
 US_PLUS = f"+1202555{SFX}"
 
@@ -143,7 +143,7 @@ class TestMultiGroups:
 
     def test_06_create_and_update_contact_groups(self, client, state):
         a, b = state["A"], state["B"]
-        ph = f"+9715019{SFX}"
+        ph = f"+97150190{SFX}"
         r = client.post(f"{API}/contacts", json={"name": "TEST_manual", "phone": ph, "groupIds": [a, b, "foreign"]}, timeout=30)
         assert r.status_code == 200, r.text
         c = r.json()["contact"]

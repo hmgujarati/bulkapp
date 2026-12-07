@@ -43,6 +43,8 @@ def normalize_phone_number(phone: str, country_code: Optional[str] = None) -> st
                 return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
         except phonenumbers.NumberParseException:
             pass
+        # Never re-read an explicit international number as a local one of another country
+        return '+' + digits
 
     region = _region_for_dial_code(country_code)
 

@@ -1,0 +1,32 @@
+{
+  "summary": "Retest of the iteration_15 fixes as qatest. FIX 1 (00 prefix on Send page) PASSES: Text Input and Excel turn '00971502248213' into +971502248213 and '0044 7911 123456' into +447911123456. '09876543210' still becomes +919876543210, and only the truly bad numbers (12345 / 123) appear in invalid-numbers-alert. Excel with a Country Code column works the same way. FIX 2 PASSES only in part: bulk-import and POST /contacts now reject '+97150214821', '12', 'abc' and '+4412' (POST /contacts returns 400 'Invalid phone number — check the number and its country code', and the Add Contact dialog shows it as a toast). BUT a number written with '+' that is not valid can still be saved as a different Indian number. '+9715021305' (a UAE number one digit short) is saved as +919715021305, because normalize_phone_number in utils/helpers.py moves on to the default-country local parse when the international parse fails. The group count on the Send page matched for my test data (group of 4 loaded 4, no invalid alert), but these re-coded numbers are silently wrong. Testids contact-name-input, contact-phone-input, group-edit-btn-{id} and group-delete-btn-{id} are present and work. Regression: import into a group, re-import into a 2nd group adds the group, loading 2 overlapping groups gives the toast 'Loaded 5 contacts from 2 group(s) — 2 duplicate number(s) removed', and a 2030 campaign keeps +971/+44/+1/+91. All pass.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/contacts/bulk-import and POST /api/contacts (utils/helpers.py normalize_phone_number)", "issue": "A number written with + or 00 that is not valid is re-read as a local number of the default country. Repro: POST /api/contacts {phone:'+9715021305'} returns 200 and saves phone '+919715021305' (a valid Indian number). In bulk-import, 'Row: +9715021xxx' is counted as imported instead of invalid. is_deliverable passes because the re-coded number is valid. Fix: in normalize_phone_number, when raw starts with '+' or '00' and the international parse is not valid, return '' (or the plain '+digits') and do not fall through to the region/local branches. Frontend normalizePhone already returns null in this case, so the two sides disagree."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Add Contact dialog", "issues": ["Date of Birth / Anniversary use the browser's native date input (mm/dd/yyyy) instead of the shadcn calendar (not new)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_contacts_invalid_phone.py", "/app/backend/tests/test_contact_groups_multi.py", "/app/test_reports/pytest/iter16_contacts.xml"],
+  "action_items": [
+    "In backend/utils/helpers.py normalize_phone_number: if the input starts with '+' or '00' and phonenumbers says it is not valid, do NOT try the default-country local parse. Return '' so that bulk-import counts it as invalid and POST /contacts returns 400. Repro: '+9715021305' is saved as '+919715021305'."
+  ],
+  "critical_code_review_comments": [
+    "helpers.normalize_phone_number falls through after a failed '+' parse. That is the root cause of the issue above. The check added in routes/contacts.py runs after normalization, so it cannot catch it.",
+    "test_contact_groups_multi.py used UAE numbers with 8 subscriber digits (truly invalid). These worked before only because of the old fallback. I changed them to 9 digits.",
+    "Contacts.js is still over 700 lines."
+  ],
+  "updated_files": ["/app/backend/tests/test_contacts_invalid_phone.py (new)", "/app/backend/tests/test_contact_groups_multi.py (UAE test numbers corrected to 9 digits)"],
+  "success_rate": {"backend": "81% (13/16; all 3 failures are the same '+invalid re-coded as +91' bug)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "None kept. All TEST_ contacts and groups created by this run (including the ones left by the first failed pytest runs) were deleted by id. The qatest account now has 0 contacts and 0 groups. Pytest teardown also deleted its campaign (scheduled for 2030, never sent).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_contacts_invalid_phone.py tests/test_contact_groups_multi.py -p no:xdist -v. Once helpers.normalize_phone_number is fixed, test_contacts_invalid_phone test_01/test_02/test_03[+9715021305] should pass. Send page testids: text-tab, text-input, parse-text-btn, excel-tab, excel-dropzone input, groups-tab, group-picker-checkbox-{id}, load-groups-btn, invalid-numbers-alert, recipient-count, clear-recipients-btn. Login testids: email-input, password-input, login-button.",
+  "rca of the issue": "normalize_phone_number(raw='+9715021305'): the '+' branch parses +9715021305, which is not valid, so it falls through. The region branch then parses '9715021305' as IN, which is a valid Indian mobile (97...), and returns +919715021305. is_deliverable(+919715021305) is True, so the number is saved. Mitigation: return early (invalid) when the input has an explicit international prefix and fails validation."
+}
