@@ -11,15 +11,14 @@ export const useRecipients = () => {
 
   // Normalize + drop numbers that can never be delivered
   const applyList = useCallback((list, countryIso) => {
-    const { valid, invalid } = processRecipients(list, countryIso);
+    const { valid, invalid, duplicates } = processRecipients(list, countryIso);
     setRecipients(valid);
     setInvalidNumbers(invalid);
 
-    if (invalid.length > 0) {
-      toast.success(`Loaded ${valid.length} valid recipients. Removed ${invalid.length} invalid number(s).`);
-    } else {
-      toast.success(`Loaded ${valid.length} recipients`);
-    }
+    const notes = [];
+    if (invalid.length > 0) notes.push(`${invalid.length} invalid number(s) removed`);
+    if (duplicates > 0) notes.push(`${duplicates} duplicate(s) removed`);
+    toast.success(`Loaded ${valid.length} recipients${notes.length ? ` — ${notes.join(', ')}` : ''}`);
     return valid;
   }, []);
 

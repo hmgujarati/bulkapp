@@ -16,6 +16,8 @@ _n = int(uuid.uuid4().hex[:6], 16) % 1000000
 IN1 = f"98{_n:06d}"[:8] + "41"     # 10-digit Indian mobile
 IN2 = f"97{_n:06d}"[:8] + "52"
 AE1 = f"50{_n:06d}"[:8] + "7"     # 9-digit UAE mobile
+IN3 = f"96{_n:06d}"[:8] + "63"
+AE2 = f"55{_n:06d}"[:8] + "8"
 
 
 def _login():
@@ -39,7 +41,7 @@ def st(c):
     # delete groups -> deletes contacts only in those groups; then any leftovers by id
     for gid in s["groups"]:
         c.delete(f"{API}/contacts/groups/{gid}")
-    for ph in (IN1, IN2, AE1):
+    for ph in (IN1, IN2, AE1, IN3, AE2):
         for x in c.get(f"{API}/contacts", params={"search": ph, "limit": 200}).json()["contacts"]:
             if x["phone"].endswith(ph) and (x.get("name") or "").startswith("TEST_"):
                 c.delete(f"{API}/contacts/{x['id']}")
@@ -86,13 +88,33 @@ def test_bulk_import_dedupes_formats(c, st):
     st["gid"] = gid
 
 
-# backend alone: last row wins (blank later name — documents server behaviour; frontend merges first)
+# backend merge: later non-blank wins, later blank keeps earlier value (iteration_21 fix)
 def test_backend_last_row_blank_name_behaviour(c, st):
     m = {x["phone"]: x for x in _members(c, st["gid"])}
-    # IN1 last row had name TEST_Last -> kept
     assert m[f"+91{IN1}"]["name"] == f"TEST_Last_{SFX}"
-    # AE1 last row was blank-named; backend replaces whole row -> record what happens
-    print("AE1 name from backend-only dedupe:", repr(m[f"+971{AE1}"]["name"]))
+    assert m[f"+971{AE1}"]["name"] == f"TEST_AE_{SFX}"
+
+
+# backend merge of company + name across duplicate rows (new contact numbers)
+def test_backend_merge_company(c, st):
+    gid = _group(c, st, "merge")
+    rows = [
+        {"name": f"TEST_A_{SFX}", "phone": IN3, "company": f"TEST_CoA_{SFX}"},
+        {"name": "", "phone": f"+91{IN3}", "company": ""},           # blank -> keep
+        {"name": "", "phone": f"0{IN3}", "company": f"TEST_CoB_{SFX}"},  # non-blank company wins
+        {"name": "", "phone": AE2, "countryCode": "971", "company": ""},
+        {"name": f"TEST_AE2_{SFX}", "phone": f"+971{AE2}", "company": f"TEST_AECo_{SFX}"},
+        {"name": "", "phone": f"+971 {AE2}", "company": ""},
+    ]
+    r = c.post(f"{API}/contacts/bulk-import", json={"contacts": rows, "defaultCountryCode": "+91", "groupIds": [gid]})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["imported"] == 2 and d["duplicatesInFile"] == 4 and d["invalid"] == 0
+    m = {x["phone"]: x for x in _members(c, gid)}
+    assert m[f"+91{IN3}"]["name"] == f"TEST_A_{SFX}"
+    assert m[f"+91{IN3}"]["company"] == f"TEST_CoB_{SFX}"
+    assert m[f"+971{AE2}"]["name"] == f"TEST_AE2_{SFX}"
+    assert m[f"+971{AE2}"]["company"] == f"TEST_AECo_{SFX}"
 
 
 # re-import across "chunks": second request with same number in another format -> no new contact

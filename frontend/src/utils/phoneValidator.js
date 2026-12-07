@@ -55,13 +55,20 @@ export const normalizePhone = (raw, countryIso = 'IN') => {
 export const processRecipients = (list, countryIso = 'IN') => {
   const valid = [];
   const invalid = [];
+  const seen = new Set(); // same number twice -> sent once
+  let duplicates = 0;
   list.forEach((r) => {
     const source = r.raw ?? r.phone;
     const phone = normalizePhone(source, countryIso);
-    if (phone) valid.push({ ...r, phone, raw: source });
-    else if (String(source ?? '').trim()) invalid.push(String(source).trim());
+    if (phone) {
+      if (seen.has(phone)) duplicates += 1;
+      else {
+        seen.add(phone);
+        valid.push({ ...r, phone, raw: source });
+      }
+    } else if (String(source ?? '').trim()) invalid.push(String(source).trim());
   });
-  return { valid, invalid };
+  return { valid, invalid, duplicates };
 };
 
 const CODE_COLUMN = /(country|dial|isd|calling).*code|^\s*(code|cc|isd)\s*$/i;

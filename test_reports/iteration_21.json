@@ -1,0 +1,30 @@
+{
+  "summary": "Retest of the iteration_20 issues. All of them are fixed. BACKEND: test_contact_duplicates.py was extended to 10 tests. test_backend_last_row_blank_name_behaviour now asserts the merge result, and the new test_backend_merge_company checks that a later blank name or company keeps the earlier value while a later non-blank company wins, including for UAE numbers given with CC 971 and as +971 or '+971 '. Together with the regression files (company_import, groups_multi, group_delete_ungrouped, invalid_phone) the run is 35/35 passed. FRONTEND: the exact iteration_20 repro CSV (first row has a blank Country Code) now previews '2 numbers ready to import' with '1 duplicate number in the file removed' and 'Import 2 Contacts'. The toast reads '2 new'. The UAE contact is saved as +971503259968 with name TEST_Ahmed and company TEST_AECo. A second CSV, whose first row has a blank Name AND a blank Company, still detects those columns: TEST_Bob was saved without a company, and TEST_Zed (TEST_ZCo2, the later non-blank value) was saved as +971504259968. That run gave 3 new and 1 duplicate removed. On the Send page Excel upload, a first row with a blank Country Code still applies 971 to a later local row, so 505259968 becomes +971505259968 and no number is flagged invalid. New testids work: group-save-btn creates a group, and contact-save-btn on Add Contact with a saved number shows a 409 toast (\"+919876599681 is already saved as 'TEST_Ravi' — edit that contact instead\"). contact-edit-btn-{id} opens the edit form with the phone filled in, and saving a company updates the card. contact-delete-btn-{id} asks to confirm, then deletes the contact.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Send page Excel upload", "issue": "This behaviour already existed and was not part of this fix. The Excel and text upload paths do not remove duplicates automatically: a file with 505259968 (CC 971) and +971505259968 gives 3 recipients, '+971505259968' is listed twice and the button reads 'Send to 3 Recipients'. The backend send path does not dedupe either, so that number would get the message twice unless the user clicks 'Remove Duplicates'. Loading from groups does dedupe automatically. Consider calling removeDuplicates (or deduping in processRecipients) after parseExcelFile and parseTextInput.", "affected_selectors": ["[data-testid=recipient-count]", "[data-testid=remove-duplicates-btn]"]}
+    ],
+    "design_issues": [
+      {"screen": "Import preview", "issues": ["When rows are merged, the preview line can show both the country code and the full number, e.g. 'TEST_Ahmed (TEST_AECo) — 971 +971503259968'. The earlier row's countryCode is shown next to the later row's +971 phone. This is cosmetic only; the saved number is correct."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_contact_duplicates.py", "/app/test_reports/pytest/iter21_duplicates.xml"],
+  "action_items": [
+    "OPTIONAL: auto-dedupe recipients on the Send page after an Excel or text upload, so the same number is not messaged twice.",
+    "OPTIONAL (cosmetic): in the import preview, hide the countryCode prefix when the phone already starts with '+'."
+  ],
+  "critical_code_review_comments": [
+    "Still open from iteration_20: there is no unique index on (userId, phone), so concurrent bulk-import chunks or creates can still insert duplicates.",
+    "Still open from iteration_20: update_contact phone normalisation ignores contact_data.countryCode.",
+    "SendMessages.js and SendMessagesNew.js still call sheet_to_json without {defval:''}. They look unused (App routes /send to SendMessagesSimple?), so either remove them or apply the same fix."
+  ],
+  "updated_files": ["/app/backend/tests/test_contact_duplicates.py"],
+  "success_rate": {"backend": "100% (35/35)", "frontend": "100% of requested flows (one optional enhancement noted, which already existed)"},
+  "seed_data_creation": "The UI test used group TEST_UI21 with 5 TEST_ contacts; 1 was deleted through the UI and the group delete removed the remaining 4. Pytest TEST_ data was removed by id in its fixture. Verified afterwards: qatest has 0 contacts and 0 groups.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && pytest tests/test_contact_duplicates.py tests/test_contact_company_import.py tests/test_contact_groups_multi.py tests/test_group_delete_ungrouped.py tests/test_contacts_invalid_phone.py -p no:randomly. UI repro CSVs were built in /tmp/t21 (a.csv has a blank CC in row 1, b.csv has a blank name and company in row 1, send.csv is for the Send page). The Send page Excel path does not auto-dedupe.",
+  "rca of the issue": "Fixed: readRows and parseExcelFile now pass {defval:''}, so every header key is present in rows[0]. The backend uses model_copy(update=non-blank fields) to merge repeated rows."
+}

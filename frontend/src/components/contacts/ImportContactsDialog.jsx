@@ -74,6 +74,7 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
   const [dial, setDial] = useState(defaultDial);
   const [progress, setProgress] = useState(null);
   const { uniqueRows, duplicateCount } = useMemo(() => dedupeRows(rows, dial), [rows, dial]);
+  const previewIso = COUNTRY_OPTIONS.find(c => c.dial === dial)?.iso || 'IN';
 
   React.useEffect(() => { if (open) setGroupId(initialGroupId); }, [open, initialGroupId]);
 
@@ -199,7 +200,7 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
               )}
               {uniqueRows.slice(0, 5).map((c, i) => (
                 <p key={i} className="text-xs text-slate-600">
-                  {c.name || '(no name)'}{c.company ? ` (${c.company})` : ''} — {c.countryCode ? `${c.countryCode} ` : ''}{c.phone}
+                  {c.name || '(no name)'}{c.company ? ` (${c.company})` : ''} — {normalizePhone(applyCountryColumn(c.phone, c.countryCode), previewIso) || `${c.phone} (invalid)`}
                 </p>
               ))}
               {uniqueRows.length > 5 && <p className="text-xs text-slate-400">…and {uniqueRows.length - 5} more</p>}
