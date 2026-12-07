@@ -29,8 +29,7 @@ class Contact(BaseModel):
     countryCode: str = "+91"  # Default country code
     dob: Optional[str] = None  # Date of birth (YYYY-MM-DD format)
     anniversary: Optional[str] = None  # Anniversary date (YYYY-MM-DD format)
-    groupId: Optional[str] = None  # Reference to ContactGroup
-    groupName: Optional[str] = None  # Denormalized for quick access
+    groupIds: List[str] = Field(default_factory=list)  # A number can be in many groups
     notes: Optional[str] = None
     # Auto-message settings per contact
     sendBirthdayWish: bool = True
@@ -83,7 +82,8 @@ class ContactCreate(BaseModel):
     phone: str
     dob: Optional[str] = None  # YYYY-MM-DD
     anniversary: Optional[str] = None  # YYYY-MM-DD
-    groupId: Optional[str] = None
+    groupIds: List[str] = Field(default_factory=list)
+    countryCode: Optional[str] = None  # Per-row dial code (e.g. from an Excel column)
     notes: Optional[str] = None
     sendBirthdayWish: bool = True
     sendAnniversaryWish: bool = True
@@ -95,7 +95,7 @@ class ContactUpdate(BaseModel):
     phone: Optional[str] = None
     dob: Optional[str] = None
     anniversary: Optional[str] = None
-    groupId: Optional[str] = None
+    groupIds: Optional[List[str]] = None
     notes: Optional[str] = None
     sendBirthdayWish: Optional[bool] = None
     sendAnniversaryWish: Optional[bool] = None
@@ -104,6 +104,11 @@ class ContactUpdate(BaseModel):
 class ContactBulkImport(BaseModel):
     contacts: List[ContactCreate]
     defaultCountryCode: str = "+91"
+    groupIds: List[str] = Field(default_factory=list)  # Groups every imported number is added to
+
+
+class GroupRecipientsRequest(BaseModel):
+    groupIds: List[str]
 
 
 class AutoMessageSettingsUpdate(BaseModel):

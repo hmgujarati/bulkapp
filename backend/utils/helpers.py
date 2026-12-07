@@ -34,6 +34,16 @@ def normalize_phone_number(phone: str, country_code: Optional[str] = None) -> st
     if not digits:
         return ''
 
+    # Written with + / 00: the number already carries its own country code — keep it
+    raw = str(phone or '').strip()
+    if raw.startswith('+') or re.sub(r'[^\d+]', '', raw).startswith('00'):
+        try:
+            parsed = phonenumbers.parse('+' + digits, None)
+            if phonenumbers.is_valid_number(parsed):
+                return phonenumbers.format_number(parsed, phonenumbers.PhoneNumberFormat.E164)
+        except phonenumbers.NumberParseException:
+            pass
+
     region = _region_for_dial_code(country_code)
 
     # 1. Local number of the selected country (e.g. 9876543210 with +91)

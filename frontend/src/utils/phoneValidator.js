@@ -46,14 +46,48 @@ export const normalizePhone = (raw, countryIso = 'IN') => {
   return null;
 };
 
-/** Normalizes a recipient list, dropping numbers that can never be delivered. */
+/**
+ * Normalizes a recipient list, dropping numbers that can never be delivered.
+ * Phones are kept in E.164 with "+" so a number's own country code never changes;
+ * `raw` keeps the original text so "Re-check" can re-apply a different country.
+ */
 export const processRecipients = (list, countryIso = 'IN') => {
   const valid = [];
   const invalid = [];
   list.forEach((r) => {
-    const phone = normalizePhone(r.phone, countryIso);
-    if (phone) valid.push({ ...r, phone: phone.replace('+', '') });
-    else if (String(r.phone ?? '').trim()) invalid.push(String(r.phone).trim());
+    const source = r.raw ?? r.phone;
+    const phone = normalizePhone(source, countryIso);
+    if (phone) valid.push({ ...r, phone, raw: source });
+    else if (String(source ?? '').trim()) invalid.push(String(source).trim());
   });
   return { valid, invalid };
+};
+
+const CODE_COLUMN = /(country|dial|isd|calling).*code|^\s*(code|cc|isd)\s*$/i;
+
+/** Finds phone / name / optional country-code columns in an Excel header row. */
+export const findColumns = (columns) => {
+  const codeCol = columns.find((c) => CODE_COLUMN.test(c));
+  const rest = columns.filter((c) => c !== codeCol);
+  const phoneCol = [/phone/i, /mobile/i, /whats\s*app/i, /number|contact/i]
+    .map((re) => rest.find((c) => re.test(c)))
+    .find(Boolean);
+  const nameCol = rest.find((c) => c !== phoneCol && /name/i.test(c));
+  return { phoneCol, nameCol, codeCol };
+};
+
+/**
+ * Combines a phone with its row's country-code column. Numbers already written
+ * with + / 00, or already starting with that code, are left as they are.
+ */
+export const applyCountryColumn = (phone, code) => {
+  const raw = String(phone ?? '').trim();
+  const cc = String(code ?? '').replace(/\D/g, '');
+  if (!cc || raw.startsWith('+') || raw.replace(/\D/g, '').startsWith('00')) return raw;
+  const digits = raw.replace(/\D/g, '').replace(/^0+/, '');
+  if (digits.startsWith(cc)) {
+    const own = parsePhoneNumberFromString(`+${digits}`);
+    if (own?.isValid() && own.countryCallingCode === cc) return own.number;
+  }
+  return `+${cc}${digits}`;
 };

@@ -1,7 +1,8 @@
 import { useState, useCallback } from 'react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
-import { processRecipients } from '../utils/phoneValidator';
+import { processRecipients, findColumns, applyCountryColumn } from '../utils/phoneValidator';
+import api from '../utils/api';
 
 export const useRecipients = () => {
   const [recipients, setRecipients] = useState([]);
@@ -37,9 +38,7 @@ export const useRecipients = () => {
         return;
       }
 
-      const columns = Object.keys(jsonData[0]);
-      const phoneCol = columns.find(c => c.toLowerCase().includes('phone'));
-      const nameCol = columns.find(c => c.toLowerCase().includes('name'));
+      const { phoneCol, nameCol, codeCol } = findColumns(Object.keys(jsonData[0]));
 
       if (!phoneCol) {
         toast.error('Could not find phone column');
@@ -47,7 +46,7 @@ export const useRecipients = () => {
       }
 
       const rows = jsonData.map(row => ({
-        phone: String(row[phoneCol] || '').trim(),
+        phone: applyCountryColumn(row[phoneCol], codeCol ? row[codeCol] : ''),
         name: row[nameCol] ? String(row[nameCol]).trim() : ''
       })).filter(r => r.phone);
 
@@ -83,6 +82,25 @@ export const useRecipients = () => {
     );
   }, [recipients]);
 
+  // Load numbers from saved contact groups (backend already sends each number once)
+  const loadFromGroups = useCallback(async (groupIds) => {
+    try {
+      const res = await api.post('/contacts/groups/recipients', { groupIds });
+      const { recipients: list, duplicatesRemoved, groupCount } = res.data;
+      const { valid, invalid } = processRecipients(list, country);
+      setRecipients(valid);
+      setInvalidNumbers(invalid);
+      toast.success(
+        `Loaded ${valid.length} contacts from ${groupCount} group(s)` +
+        (duplicatesRemoved ? ` — ${duplicatesRemoved} duplicate number(s) removed` : '')
+      );
+      return res.data;
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to load groups');
+      return null;
+    }
+  }, [country]);
+
   // Remove duplicates
   const removeDuplicates = useCallback(() => {
     const seen = new Set();
@@ -115,6 +133,7 @@ export const useRecipients = () => {
     invalidNumbers,
     parseExcelFile,
     parseTextInput,
+    loadFromGroups,
     reapplyCountry,
     removeDuplicates,
     removeRecipient,

@@ -364,6 +364,9 @@ async def startup_event():
     get_http_client()
     logger.info("Shared BizChat HTTP client initialised")
     
+    from routes.contacts import migrate_contact_groups
+    await migrate_contact_groups()
+    
     # Start scheduled campaigns checker
     asyncio.create_task(check_scheduled_campaigns())
     logger.info("Scheduled campaigns checker started")

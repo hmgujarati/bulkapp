@@ -7,38 +7,52 @@ import re
 
 from models.contact_schemas import (
     Contact, ContactCreate, ContactUpdate, ContactBulkImport,
-    ContactGroup, ContactGroupCreate, ContactGroupUpdate,
+    ContactGroup, ContactGroupCreate, ContactGroupUpdate, GroupRecipientsRequest,
     AutoMessageSettings, AutoMessageSettingsUpdate
 )
 from utils.auth import get_current_user
 from utils.database import db
+from utils.helpers import normalize_phone_number
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/contacts", tags=["Contacts"])
 
 
-def normalize_phone(phone: str, default_country_code: str = "+91") -> str:
-    """Normalize phone number and add country code if missing"""
-    # Remove all non-digit characters except +
-    cleaned = re.sub(r'[^\d+]', '', phone)
-    
-    # If already has + at start, return as is
-    if cleaned.startswith('+'):
-        return cleaned
-    
-    # Remove leading zeros
-    cleaned = cleaned.lstrip('0')
-    
-    # Check if it looks like it already has country code (10+ digits)
-    # India numbers are 10 digits, with country code it's 12
-    if len(cleaned) > 10:
-        # Assume it has country code, just add +
-        return f"+{cleaned}"
-    
-    # Add default country code
-    default_code = default_country_code.replace('+', '')
-    return f"+{default_code}{cleaned}"
+def normalize_phone(phone: str, default_country_code: str = "+91", row_country_code: str = None) -> str:
+    """E.164 that keeps a number's own country code; local numbers get the row's
+    country code column if present, else the default country."""
+    cc = re.sub(r'\D', '', row_country_code or '')
+    raw = str(phone or '').strip()
+    if cc and not raw.startswith('+') and not re.sub(r'\D', '', raw).startswith('00'):
+        digits = re.sub(r'\D', '', raw).lstrip('0')
+        candidate = normalize_phone_number('+' + digits) if digits.startswith(cc) else None
+        if candidate and candidate.startswith('+' + cc) and len(digits) > len(cc) + 6:
+            return candidate
+        return normalize_phone_number('+' + cc + digits)
+    return normalize_phone_number(raw, default_country_code)
+
+
+async def _owned_group_ids(user_id: str, group_ids) -> List[str]:
+    if not group_ids:
+        return []
+    groups = await db.contact_groups.find(
+        {"userId": user_id, "id": {"$in": list(group_ids)}}, {"_id": 0, "id": 1}
+    ).to_list(None)
+    return [g["id"] for g in groups]
+
+
+async def migrate_contact_groups():
+    """One-time: single groupId -> groupIds list."""
+    res = await db.contacts.update_many(
+        {"groupIds": {"$exists": False}},
+        [{"$set": {"groupIds": {"$cond": [{"$gt": ["$groupId", ""]}, ["$groupId"], []]}}},
+         {"$unset": ["groupId", "groupName"]}]
+    )
+    if res.modified_count:
+        logger.info(f"Migrated {res.modified_count} contacts to multi-group groupIds")
+    await db.contacts.create_index([("userId", 1), ("phone", 1)])
+    await db.contacts.create_index([("userId", 1), ("groupIds", 1)])
 
 
 # ==================== Contact Groups ====================
@@ -53,8 +67,9 @@ async def get_contact_groups(current_user=Depends(get_current_user)):
     
     # Get contact counts using aggregation (single query instead of N+1)
     count_pipeline = [
-        {"$match": {"userId": current_user.userId, "groupId": {"$ne": None}}},
-        {"$group": {"_id": "$groupId", "count": {"$sum": 1}}}
+        {"$match": {"userId": current_user.userId, "groupIds.0": {"$exists": True}}},
+        {"$unwind": "$groupIds"},
+        {"$group": {"_id": "$groupIds", "count": {"$sum": 1}}}
     ]
     counts = await db.contacts.aggregate(count_pipeline).to_list(100)
     count_map = {c["_id"]: c["count"] for c in counts}
@@ -114,13 +129,6 @@ async def update_contact_group(
         {"$set": update_data}
     )
     
-    # Update group name in contacts if name changed
-    if group_data.name:
-        await db.contacts.update_many(
-            {"groupId": group_id},
-            {"$set": {"groupName": group_data.name}}
-        )
-    
     return {"message": "Group updated"}
 
 
@@ -129,7 +137,7 @@ async def delete_contact_group(
     group_id: str,
     current_user=Depends(get_current_user)
 ):
-    """Delete a contact group (contacts in group will have groupId removed)"""
+    """Delete a contact group (contacts stay, they're just removed from this group)"""
     result = await db.contact_groups.delete_one({
         "id": group_id,
         "userId": current_user.userId
@@ -140,11 +148,42 @@ async def delete_contact_group(
     
     # Remove group reference from contacts
     await db.contacts.update_many(
-        {"groupId": group_id},
-        {"$set": {"groupId": None, "groupName": None}}
+        {"userId": current_user.userId, "groupIds": group_id},
+        {"$pull": {"groupIds": group_id}}
     )
     
     return {"message": "Group deleted"}
+
+
+@router.post("/groups/recipients")
+async def get_group_recipients(
+    request: GroupRecipientsRequest,
+    current_user=Depends(get_current_user)
+):
+    """All numbers in the selected groups, each number once (groups are not modified)."""
+    group_ids = await _owned_group_ids(current_user.userId, request.groupIds)
+    if not group_ids:
+        raise HTTPException(status_code=400, detail="Select at least one group")
+    cursor = db.contacts.find(
+        {"userId": current_user.userId, "groupIds": {"$in": group_ids}},
+        {"_id": 0, "phone": 1, "name": 1, "groupIds": 1}
+    ).sort("createdAt", 1)
+    selected = set(group_ids)
+    seen, recipients, total = set(), [], 0
+    async for c in cursor:
+        # A number in 2 selected groups counts twice here, then is sent once
+        total += len(selected.intersection(c.get('groupIds') or [])) or 1
+        key = re.sub(r'\D', '', c.get('phone') or '')
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        recipients.append({"phone": c['phone'], "name": c.get('name') or ''})
+    return {
+        "recipients": recipients,
+        "total": total,
+        "duplicatesRemoved": total - len(recipients),
+        "groupCount": len(group_ids),
+    }
 
 
 # ==================== Contacts ====================
@@ -163,13 +202,14 @@ async def get_contacts(
     query = {"userId": current_user.userId}
     
     if group_id:
-        query["groupId"] = group_id
+        query["groupIds"] = group_id
     
     if search:
+        pattern = re.escape(search.strip())
         query["$or"] = [
-            {"name": {"$regex": search, "$options": "i"}},
-            {"email": {"$regex": search, "$options": "i"}},
-            {"phone": {"$regex": search, "$options": "i"}}
+            {"name": {"$regex": pattern, "$options": "i"}},
+            {"email": {"$regex": pattern, "$options": "i"}},
+            {"phone": {"$regex": pattern, "$options": "i"}}
         ]
     
     if has_birthday is True:
@@ -221,13 +261,10 @@ async def create_contact(
     default_code = settings.get('defaultCountryCode', '+91') if settings else '+91'
     
     # Normalize phone number
-    normalized_phone = normalize_phone(contact_data.phone, default_code)
-    
-    # Get group name if groupId provided
-    group_name = None
-    if contact_data.groupId:
-        group = await db.contact_groups.find_one({"id": contact_data.groupId})
-        group_name = group.get('name') if group else None
+    normalized_phone = normalize_phone(contact_data.phone, default_code, contact_data.countryCode)
+    if not normalized_phone:
+        raise HTTPException(status_code=400, detail="Invalid phone number")
+    group_ids = await _owned_group_ids(current_user.userId, contact_data.groupIds)
     
     contact = Contact(
         userId=current_user.userId,
@@ -237,8 +274,7 @@ async def create_contact(
         countryCode=default_code,
         dob=contact_data.dob,
         anniversary=contact_data.anniversary,
-        groupId=contact_data.groupId,
-        groupName=group_name,
+        groupIds=group_ids,
         notes=contact_data.notes,
         sendBirthdayWish=contact_data.sendBirthdayWish,
         sendAnniversaryWish=contact_data.sendAnniversaryWish
@@ -279,13 +315,8 @@ async def update_contact(
         default_code = settings.get('defaultCountryCode', '+91') if settings else '+91'
         update_data['phone'] = normalize_phone(update_data['phone'], default_code)
     
-    # Update group name if groupId changed
-    if 'groupId' in update_data:
-        if update_data['groupId']:
-            group = await db.contact_groups.find_one({"id": update_data['groupId']})
-            update_data['groupName'] = group.get('name') if group else None
-        else:
-            update_data['groupName'] = None
+    if 'groupIds' in update_data:
+        update_data['groupIds'] = await _owned_group_ids(current_user.userId, update_data['groupIds'])
     
     update_data['updatedAt'] = datetime.now(timezone.utc).isoformat()
     
@@ -319,65 +350,64 @@ async def bulk_import_contacts(
     import_data: ContactBulkImport,
     current_user=Depends(get_current_user)
 ):
-    """Bulk import contacts"""
-    imported = 0
-    skipped = 0
-    errors = []
+    """Bulk import (send in chunks of ~1000). A number already saved is not duplicated —
+    it's just added to the selected group(s)."""
+    from pymongo import InsertOne, UpdateOne
+    group_ids = await _owned_group_ids(current_user.userId, import_data.groupIds)
+    errors, rows = [], {}
+    for idx, c in enumerate(import_data.contacts):
+        phone = normalize_phone(c.phone, import_data.defaultCountryCode, c.countryCode)
+        if not phone or len(re.sub(r'\D', '', phone)) < 7:
+            errors.append(f"Row {idx + 1}: invalid phone '{c.phone}'")
+            continue
+        rows.setdefault(phone, c)  # repeated number inside the file -> first row wins
     
-    for idx, contact_data in enumerate(import_data.contacts):
-        try:
-            # Normalize phone
-            normalized_phone = normalize_phone(
-                contact_data.phone, 
-                import_data.defaultCountryCode
-            )
-            
-            # Check for duplicate
-            existing = await db.contacts.find_one({
-                "userId": current_user.userId,
-                "phone": normalized_phone
-            })
-            
-            if existing:
-                skipped += 1
-                continue
-            
-            # Get group name if groupId provided
-            group_name = None
-            if contact_data.groupId:
-                group = await db.contact_groups.find_one({"id": contact_data.groupId})
-                group_name = group.get('name') if group else None
-            
-            contact = Contact(
-                userId=current_user.userId,
-                name=contact_data.name,
-                email=contact_data.email,
-                phone=normalized_phone,
-                countryCode=import_data.defaultCountryCode,
-                dob=contact_data.dob,
-                anniversary=contact_data.anniversary,
-                groupId=contact_data.groupId,
-                groupName=group_name,
-                notes=contact_data.notes,
-                sendBirthdayWish=contact_data.sendBirthdayWish,
-                sendAnniversaryWish=contact_data.sendAnniversaryWish
-            )
-            
-            contact_dict = contact.model_dump()
-            contact_dict['createdAt'] = contact_dict['createdAt'].isoformat()
-            contact_dict['updatedAt'] = contact_dict['updatedAt'].isoformat()
-            
-            await db.contacts.insert_one(contact_dict)
-            imported += 1
-            
-        except Exception as e:
-            errors.append(f"Row {idx + 1}: {str(e)}")
+    existing = {
+        e['phone']: e for e in await db.contacts.find(
+            {"userId": current_user.userId, "phone": {"$in": list(rows)}},
+            {"_id": 0, "id": 1, "phone": 1, "name": 1, "groupIds": 1}
+        ).to_list(None)
+    }
+    now_iso = datetime.now(timezone.utc).isoformat()
+    ops, imported, added_to_group, unchanged = [], 0, 0, 0
+    for phone, c in rows.items():
+        ex = existing.get(phone)
+        if ex:
+            new_groups = [g for g in group_ids if g not in (ex.get('groupIds') or [])]
+            update = {"$set": {"updatedAt": now_iso}}
+            if new_groups:
+                update["$addToSet"] = {"groupIds": {"$each": new_groups}}
+            if c.name and not ex.get('name'):
+                update["$set"]["name"] = c.name
+            if new_groups or len(update["$set"]) > 1:
+                ops.append(UpdateOne({"id": ex['id']}, update))
+            if new_groups:
+                added_to_group += 1
+            else:
+                unchanged += 1
+            continue
+        contact = Contact(
+            userId=current_user.userId, name=c.name or '', email=c.email or None, phone=phone,
+            countryCode=c.countryCode or import_data.defaultCountryCode,
+            dob=c.dob or None, anniversary=c.anniversary or None, groupIds=group_ids, notes=c.notes,
+            sendBirthdayWish=c.sendBirthdayWish, sendAnniversaryWish=c.sendAnniversaryWish
+        ).model_dump()
+        contact['createdAt'] = contact['createdAt'].isoformat()
+        contact['updatedAt'] = contact['updatedAt'].isoformat()
+        ops.append(InsertOne(contact))
+        imported += 1
+    if ops:
+        await db.contacts.bulk_write(ops, ordered=False)
     
+    duplicates_in_file = len(import_data.contacts) - len(errors) - len(rows)
     return {
-        "message": f"Import complete: {imported} imported, {skipped} duplicates skipped",
+        "message": f"Import complete: {imported} new, {added_to_group} existing added to group, {unchanged} already there",
         "imported": imported,
-        "skipped": skipped,
-        "errors": errors[:10]  # Return first 10 errors
+        "addedToGroup": added_to_group,
+        "skipped": unchanged,
+        "duplicatesInFile": duplicates_in_file,
+        "invalid": len(errors),
+        "errors": errors[:10]
     }
 
 

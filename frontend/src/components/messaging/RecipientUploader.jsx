@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Upload, Trash2, ShieldCheck, AlertTriangle } from 'lucide-react';
 import { useDropzone } from 'react-dropzone';
 import { COUNTRY_OPTIONS } from '../../utils/phoneValidator';
+import GroupPicker from './GroupPicker';
 
 const RecipientUploader = ({
   recipients,
@@ -15,6 +16,7 @@ const RecipientUploader = ({
   invalidNumbers = [],
   onParseExcel,
   onParseText,
+  onLoadGroups,
   onReapplyCountry,
   onRemoveDuplicates,
   onRemoveRecipient,
@@ -83,10 +85,17 @@ const RecipientUploader = ({
         </div>
 
         <Tabs defaultValue="excel">
-          <TabsList className="grid w-full grid-cols-2">
+          <TabsList className={`grid w-full ${onLoadGroups ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <TabsTrigger value="excel" data-testid="excel-tab">Excel Upload</TabsTrigger>
             <TabsTrigger value="text" data-testid="text-tab">Text Input</TabsTrigger>
+            {onLoadGroups && <TabsTrigger value="groups" data-testid="groups-tab">Contact Groups</TabsTrigger>}
           </TabsList>
+
+          {onLoadGroups && (
+            <TabsContent value="groups" className="mt-4">
+              <GroupPicker onLoadGroups={onLoadGroups} />
+            </TabsContent>
+          )}
 
           <TabsContent value="excel" className="mt-4">
             <div
@@ -107,7 +116,7 @@ const RecipientUploader = ({
               )}
             </div>
             <p className="text-xs text-slate-500 mt-2">
-              File should have columns: phone, name (optional)
+              File should have columns: phone, name (optional), country code (optional)
             </p>
           </TabsContent>
 

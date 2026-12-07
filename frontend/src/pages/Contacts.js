@@ -37,7 +37,7 @@ import {
 
 import Layout from '../components/Layout';
 import api from '../utils/api';
-import * as XLSX from 'xlsx';
+import ImportContactsDialog from '../components/contacts/ImportContactsDialog';
 
 const TIMEZONES = [
   'Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Asia/Tokyo',
@@ -73,7 +73,7 @@ const Contacts = ({ user, onLogout }) => {
   const [editingGroup, setEditingGroup] = useState(null);
   const [contactForm, setContactForm] = useState({
     name: '', email: '', phone: '', dob: '', anniversary: '',
-    groupId: '', notes: '', sendBirthdayWish: true, sendAnniversaryWish: true
+    groupIds: [], notes: '', sendBirthdayWish: true, sendAnniversaryWish: true
   });
   const [groupForm, setGroupForm] = useState({ name: '', description: '', color: '#3B82F6' });
   const [settingsForm, setSettingsForm] = useState({
@@ -86,7 +86,7 @@ const Contacts = ({ user, onLogout }) => {
     anniversaryTemplateVariableCount: 1,
     timezone: 'Asia/Kolkata'
   });
-  const [importData, setImportData] = useState([]);
+  const [importGroupId, setImportGroupId] = useState('');
   const [formLoading, setFormLoading] = useState(false);
 
   useEffect(() => {
@@ -130,7 +130,7 @@ const Contacts = ({ user, onLogout }) => {
         phone: contact.phone || '',
         dob: contact.dob || '',
         anniversary: contact.anniversary || '',
-        groupId: contact.groupId || '',
+        groupIds: contact.groupIds || [],
         notes: contact.notes || '',
         sendBirthdayWish: contact.sendBirthdayWish !== false,
         sendAnniversaryWish: contact.sendAnniversaryWish !== false
@@ -139,7 +139,7 @@ const Contacts = ({ user, onLogout }) => {
       setEditingContact(null);
       setContactForm({
         name: '', email: '', phone: '', dob: '', anniversary: '',
-        groupId: '', notes: '', sendBirthdayWish: true, sendAnniversaryWish: true
+        groupIds: [], notes: '', sendBirthdayWish: true, sendAnniversaryWish: true
       });
     }
     setShowContactDialog(true);
@@ -209,7 +209,7 @@ const Contacts = ({ user, onLogout }) => {
   };
 
   const handleDeleteGroup = async (groupId) => {
-    if (!window.confirm('Delete this group? Contacts will be ungrouped.')) return;
+    if (!window.confirm('Delete this group? The contacts stay saved, they are only removed from this group.')) return;
     try {
       await api.delete(`/contacts/groups/${groupId}`);
       toast.success('Group deleted');
@@ -235,53 +235,15 @@ const Contacts = ({ user, onLogout }) => {
     }
   };
 
-  // Import handlers
-  const handleFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    
-    try {
-      const data = await file.arrayBuffer();
-      const workbook = XLSX.read(data);
-      const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-      const jsonData = XLSX.utils.sheet_to_json(worksheet);
-      
-      const parsed = jsonData.map(row => ({
-        name: String(row.Name || row.name || '').trim(),
-        email: String(row.Email || row.email || '').trim(),
-        phone: String(row.Phone || row.phone || row['Phone Number'] || '').trim(),
-        dob: row.DOB || row.dob || row.Birthday || row['Date of Birth'] || '',
-        anniversary: row.Anniversary || row.anniversary || '',
-        groupId: '',
-        sendBirthdayWish: true,
-        sendAnniversaryWish: true
-      })).filter(c => c.name && c.phone);
-      
-      setImportData(parsed);
-      toast.success(`Parsed ${parsed.length} contacts`);
-    } catch (error) {
-      toast.error('Failed to parse file');
-    }
+  const openImport = (groupId = '') => {
+    setImportGroupId(groupId);
+    setShowImportDialog(true);
   };
 
-  const handleImport = async () => {
-    if (importData.length === 0) return;
-    setFormLoading(true);
-    try {
-      const res = await api.post('/contacts/bulk-import', {
-        contacts: importData,
-        defaultCountryCode: settings?.defaultCountryCode || '+91'
-      });
-      toast.success(`Imported ${res.data.imported} contacts, ${res.data.skipped} duplicates skipped`);
-      setShowImportDialog(false);
-      setImportData([]);
-      loadData();
-    } catch (error) {
-      toast.error('Import failed');
-    } finally {
-      setFormLoading(false);
-    }
-  };
+  const toggleContactGroup = (groupId) => setContactForm(f => ({
+    ...f,
+    groupIds: f.groupIds.includes(groupId) ? f.groupIds.filter(g => g !== groupId) : [...f.groupIds, groupId]
+  }));
 
   const formatDate = (dateStr) => {
     if (!dateStr) return '-';
@@ -305,7 +267,7 @@ const Contacts = ({ user, onLogout }) => {
             <Button variant="outline" onClick={() => setShowSettingsDialog(true)} data-testid="settings-btn">
               <Settings className="w-4 h-4 mr-2" /> Settings
             </Button>
-            <Button variant="outline" onClick={() => setShowImportDialog(true)} data-testid="import-btn">
+            <Button variant="outline" onClick={() => openImport()} data-testid="import-btn">
               <Upload className="w-4 h-4 mr-2" /> Import
             </Button>
             <Button onClick={() => handleOpenContactDialog()} data-testid="add-contact-btn">
@@ -432,11 +394,14 @@ const Contacts = ({ user, onLogout }) => {
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">
                             <h3 className="font-semibold text-slate-900">{contact.name}</h3>
-                            {contact.groupName && (
-                              <Badge variant="outline" style={{ borderColor: groups.find(g => g.id === contact.groupId)?.color }}>
-                                {contact.groupName}
-                              </Badge>
-                            )}
+                            {(contact.groupIds || []).map(gid => {
+                              const g = groups.find(x => x.id === gid);
+                              return g ? (
+                                <Badge key={gid} variant="outline" style={{ borderColor: g.color }} data-testid={`contact-group-badge-${contact.id}-${gid}`}>
+                                  {g.name}
+                                </Badge>
+                              ) : null;
+                            })}
                           </div>
                           <div className="flex flex-wrap gap-4 text-sm text-slate-500">
                             <span className="flex items-center"><Phone className="w-3 h-3 mr-1" />{contact.phone}</span>
@@ -489,6 +454,9 @@ const Contacts = ({ user, onLogout }) => {
                           {group.description && <p className="text-xs text-slate-400 mt-1">{group.description}</p>}
                         </div>
                         <div className="flex gap-1">
+                          <Button variant="ghost" size="sm" title="Import Excel into this group" onClick={() => openImport(group.id)} data-testid={`group-import-btn-${group.id}`}>
+                            <Upload className="w-4 h-4" />
+                          </Button>
                           <Button variant="ghost" size="sm" onClick={() => handleOpenGroupDialog(group)}>
                             <Edit2 className="w-4 h-4" />
                           </Button>
@@ -534,14 +502,28 @@ const Contacts = ({ user, onLogout }) => {
                   <Input type="date" value={contactForm.anniversary} onChange={e => setContactForm({...contactForm, anniversary: e.target.value})} />
                 </div>
                 <div className="col-span-2">
-                  <Label>Group</Label>
-                  <Select value={contactForm.groupId || 'none'} onValueChange={v => setContactForm({...contactForm, groupId: v === 'none' ? '' : v})}>
-                    <SelectTrigger><SelectValue placeholder="No group" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">No group</SelectItem>
-                      {groups.map(g => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <Label>Groups</Label>
+                  {groups.length === 0 ? (
+                    <p className="text-xs text-slate-500 mt-1">No groups yet — create one in the Groups tab.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 mt-1" data-testid="contact-groups-picker">
+                      {groups.map(g => {
+                        const on = contactForm.groupIds.includes(g.id);
+                        return (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => toggleContactGroup(g.id)}
+                            className={`px-3 py-1 rounded-full text-xs border transition-colors ${on ? 'text-white' : 'text-slate-700 bg-white hover:bg-slate-50'}`}
+                            style={on ? { backgroundColor: g.color, borderColor: g.color } : { borderColor: g.color }}
+                            data-testid={`contact-group-toggle-${g.id}`}
+                          >
+                            {g.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
                 <div className="col-span-2">
                   <Label>Notes</Label>
@@ -718,33 +700,14 @@ const Contacts = ({ user, onLogout }) => {
         </Dialog>
 
         {/* Import Dialog */}
-        <Dialog open={showImportDialog} onOpenChange={setShowImportDialog}>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Import Contacts</DialogTitle>
-              <DialogDescription>Upload Excel/CSV with columns: Name, Email, Phone, DOB, Anniversary</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <Input type="file" accept=".xlsx,.xls,.csv" onChange={handleFileUpload} />
-              {importData.length > 0 && (
-                <div className="border rounded-lg p-3 max-h-48 overflow-y-auto">
-                  <p className="text-sm font-medium mb-2">{importData.length} contacts ready to import</p>
-                  {importData.slice(0, 5).map((c, i) => (
-                    <p key={i} className="text-xs text-slate-600">{c.name} - {c.phone}</p>
-                  ))}
-                  {importData.length > 5 && <p className="text-xs text-slate-400">...and {importData.length - 5} more</p>}
-                </div>
-              )}
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => { setShowImportDialog(false); setImportData([]); }}>Cancel</Button>
-              <Button onClick={handleImport} disabled={importData.length === 0 || formLoading}>
-                {formLoading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                Import {importData.length} Contacts
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <ImportContactsDialog
+          open={showImportDialog}
+          onOpenChange={setShowImportDialog}
+          groups={groups}
+          initialGroupId={importGroupId}
+          defaultDial={(settings?.defaultCountryCode || '+91').replace(/\D/g, '') || '91'}
+          onDone={loadData}
+        />
       </div>
     </Layout>
   );

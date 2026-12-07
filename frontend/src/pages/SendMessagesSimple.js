@@ -83,7 +83,7 @@ const localNowForInput = () => {  const d = new Date();
 
 const SendMessagesSimple = ({ user, onLogout }) => {
   const navigate = useNavigate();
-  const { recipients, country, setCountry, invalidNumbers, parseExcelFile, parseTextInput, reapplyCountry, removeDuplicates, removeRecipient, clearRecipients } = useRecipients();
+  const { recipients, country, setCountry, invalidNumbers, parseExcelFile, parseTextInput, loadFromGroups, reapplyCountry, removeDuplicates, removeRecipient, clearRecipients } = useRecipients();
   const { uploadFile, uploading } = useMediaUpload();
 
   // Campaign state
@@ -722,6 +722,7 @@ const SendMessagesSimple = ({ user, onLogout }) => {
               invalidNumbers={invalidNumbers}
               onParseExcel={parseExcelFile}
               onParseText={parseTextInput}
+              onLoadGroups={loadFromGroups}
               onReapplyCountry={reapplyCountry}
               onRemoveDuplicates={removeDuplicates}
               onRemoveRecipient={removeRecipient}
