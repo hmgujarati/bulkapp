@@ -34,6 +34,18 @@ def normalize_phone(phone: str, default_country_code: str = "+91", row_country_c
     return normalize_phone_number(raw, default_country_code)
 
 
+async def _reject_duplicate_phone(user_id: str, phone: str, exclude_id: str = None):
+    query = {"userId": user_id, "phone": phone}
+    if exclude_id:
+        query["id"] = {"$ne": exclude_id}
+    existing = await db.contacts.find_one(query, {"_id": 0, "name": 1})
+    if existing:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{phone} is already saved as '{existing.get('name') or 'no name'}' — edit that contact instead"
+        )
+
+
 def is_deliverable(e164: str) -> bool:
     try:
         return phonenumbers.is_valid_number(phonenumbers.parse(e164, None))
@@ -311,6 +323,7 @@ async def create_contact(
     normalized_phone = normalize_phone(contact_data.phone, default_code, contact_data.countryCode)
     if not normalized_phone or not is_deliverable(normalized_phone):
         raise HTTPException(status_code=400, detail="Invalid phone number — check the number and its country code")
+    await _reject_duplicate_phone(current_user.userId, normalized_phone)
     group_ids = await _owned_group_ids(current_user.userId, contact_data.groupIds)
     
     contact = Contact(
@@ -362,6 +375,9 @@ async def update_contact(
         settings = await db.auto_message_settings.find_one({"userId": current_user.userId})
         default_code = settings.get('defaultCountryCode', '+91') if settings else '+91'
         update_data['phone'] = normalize_phone(update_data['phone'], default_code)
+        if not update_data['phone'] or not is_deliverable(update_data['phone']):
+            raise HTTPException(status_code=400, detail="Invalid phone number — check the number and its country code")
+        await _reject_duplicate_phone(current_user.userId, update_data['phone'], exclude_id=contact_id)
     
     if 'groupIds' in update_data:
         update_data['groupIds'] = await _owned_group_ids(current_user.userId, update_data['groupIds'])

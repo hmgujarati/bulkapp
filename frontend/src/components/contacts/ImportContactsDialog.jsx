@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
@@ -11,7 +11,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import api from '../../utils/api';
-import { COUNTRY_OPTIONS, findColumns } from '../../utils/phoneValidator';
+import { COUNTRY_OPTIONS, findColumns, normalizePhone, applyCountryColumn } from '../../utils/phoneValidator';
 
 const CHUNK_SIZE = 1000;
 export const SAMPLE_HEADERS = ['Name', 'Phone', 'Country Code', 'Company Name', 'Email', 'DOB', 'Anniversary'];
@@ -29,6 +29,18 @@ const downloadSample = () => {
   XLSX.writeFile(book, 'contacts_sample.xlsx');
 };
 const NEW_GROUP = '__new__';
+
+// Same number written differently (+91 98765…, 098765…, 98765…) counts once; last row wins
+const dedupeRows = (rows, dial) => {
+  const iso = COUNTRY_OPTIONS.find(c => c.dial === dial)?.iso || 'IN';
+  const byNumber = new Map();
+  rows.forEach(r => {
+    const key = normalizePhone(applyCountryColumn(r.phone, r.countryCode), iso) || r.phone.replace(/\D/g, '');
+    const filled = Object.fromEntries(Object.entries(r).filter(([, v]) => v !== '' && v !== undefined));
+    byNumber.set(key, byNumber.has(key) ? { ...byNumber.get(key), ...filled } : r);
+  });
+  return { uniqueRows: [...byNumber.values()], duplicateCount: rows.length - byNumber.size };
+};
 
 const readRows = async (file) => {
   const workbook = XLSX.read(await file.arrayBuffer());
@@ -61,6 +73,7 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
   const [newGroupName, setNewGroupName] = useState('');
   const [dial, setDial] = useState(defaultDial);
   const [progress, setProgress] = useState(null);
+  const { uniqueRows, duplicateCount } = useMemo(() => dedupeRows(rows, dial), [rows, dial]);
 
   React.useEffect(() => { if (open) setGroupId(initialGroupId); }, [open, initialGroupId]);
 
@@ -74,7 +87,8 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
       const parsed = await readRows(file);
       setRows(parsed.rows);
       setCodeCol(parsed.codeCol);
-      toast.success(`Found ${parsed.rows.length} numbers`);
+      const dupes = dedupeRows(parsed.rows, dial).duplicateCount;
+      toast.success(`Found ${parsed.rows.length - dupes} numbers` + (dupes ? ` — ${dupes} duplicate(s) removed` : ''));
     } catch (err) {
       toast.error(err.message || 'Failed to read file');
     }
@@ -92,14 +106,14 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
       const targetGroup = await resolveGroupId();
       const totals = { imported: 0, addedToGroup: 0, updated: 0, skipped: 0, invalid: 0, duplicatesInFile: 0 };
       setProgress(0);
-      for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+      for (let i = 0; i < uniqueRows.length; i += CHUNK_SIZE) {
         const res = await api.post('/contacts/bulk-import', {
-          contacts: rows.slice(i, i + CHUNK_SIZE),
+          contacts: uniqueRows.slice(i, i + CHUNK_SIZE),
           defaultCountryCode: `+${dial}`,
           groupIds: targetGroup ? [targetGroup] : [],
         });
         Object.keys(totals).forEach(k => { totals[k] += res.data[k] || 0; });
-        setProgress(Math.round(Math.min(i + CHUNK_SIZE, rows.length) / rows.length * 100));
+        setProgress(Math.round(Math.min(i + CHUNK_SIZE, uniqueRows.length) / uniqueRows.length * 100));
       }
       const parts = [`${totals.imported} new`];
       if (targetGroup) parts.push(`${totals.addedToGroup} existing added to group`);
@@ -177,13 +191,18 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
           <Input type="file" accept=".xlsx,.xls,.csv" onChange={handleFile} disabled={busy} data-testid="import-file-input" />
           {rows.length > 0 && (
             <div className="border rounded-lg p-3 max-h-40 overflow-y-auto" data-testid="import-preview">
-              <p className="text-sm font-medium mb-2">{rows.length} numbers ready to import</p>
-              {rows.slice(0, 5).map((c, i) => (
+              <p className="text-sm font-medium mb-1">{uniqueRows.length} numbers ready to import</p>
+              {duplicateCount > 0 && (
+                <p className="text-xs text-amber-700 mb-2" data-testid="import-duplicates-removed">
+                  {duplicateCount} duplicate number{duplicateCount > 1 ? 's' : ''} in the file removed (the last row's details are kept)
+                </p>
+              )}
+              {uniqueRows.slice(0, 5).map((c, i) => (
                 <p key={i} className="text-xs text-slate-600">
                   {c.name || '(no name)'}{c.company ? ` (${c.company})` : ''} — {c.countryCode ? `${c.countryCode} ` : ''}{c.phone}
                 </p>
               ))}
-              {rows.length > 5 && <p className="text-xs text-slate-400">…and {rows.length - 5} more</p>}
+              {uniqueRows.length > 5 && <p className="text-xs text-slate-400">…and {uniqueRows.length - 5} more</p>}
             </div>
           )}
           {busy && <Progress value={progress} data-testid="import-progress" />}
@@ -192,7 +211,7 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
           <Button type="button" variant="outline" onClick={close} disabled={busy}>Cancel</Button>
           <Button onClick={handleImport} disabled={!rows.length || busy} data-testid="import-submit-btn">
             {busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-            Import {rows.length} Contacts
+            Import {uniqueRows.length} Contacts
           </Button>
         </DialogFooter>
       </DialogContent>
