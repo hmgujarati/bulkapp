@@ -255,6 +255,7 @@ async def get_contacts(
         query["$or"] = [
             {"name": {"$regex": pattern, "$options": "i"}},
             {"email": {"$regex": pattern, "$options": "i"}},
+            {"company": {"$regex": pattern, "$options": "i"}},
             {"phone": {"$regex": pattern, "$options": "i"}}
         ]
     
@@ -316,6 +317,7 @@ async def create_contact(
         userId=current_user.userId,
         name=contact_data.name,
         email=contact_data.email,
+        company=(contact_data.company or '').strip() or None,
         phone=normalized_phone,
         countryCode=default_code,
         dob=contact_data.dob,
@@ -406,16 +408,16 @@ async def bulk_import_contacts(
         if not phone or not is_deliverable(phone):
             errors.append(f"Row {idx + 1}: invalid phone '{c.phone}'")
             continue
-        rows.setdefault(phone, c)  # repeated number inside the file -> first row wins
+        rows[phone] = c  # repeated number inside the file -> last row wins
     
     existing = {
         e['phone']: e for e in await db.contacts.find(
             {"userId": current_user.userId, "phone": {"$in": list(rows)}},
-            {"_id": 0, "id": 1, "phone": 1, "name": 1, "groupIds": 1}
+            {"_id": 0, "id": 1, "phone": 1, "name": 1, "company": 1, "groupIds": 1}
         ).to_list(None)
     }
     now_iso = datetime.now(timezone.utc).isoformat()
-    ops, imported, added_to_group, unchanged = [], 0, 0, 0
+    ops, imported, added_to_group, updated, unchanged = [], 0, 0, 0, 0
     for phone, c in rows.items():
         ex = existing.get(phone)
         if ex:
@@ -423,17 +425,24 @@ async def bulk_import_contacts(
             update = {"$set": {"updatedAt": now_iso}}
             if new_groups:
                 update["$addToSet"] = {"groupIds": {"$each": new_groups}}
-            if c.name and not ex.get('name'):
-                update["$set"]["name"] = c.name
-            if new_groups or len(update["$set"]) > 1:
+            # A name / company in the new file replaces the saved one (blank cells keep it)
+            for field in ('name', 'company'):
+                value = (getattr(c, field) or '').strip()
+                if value and value != (ex.get(field) or ''):
+                    update["$set"][field] = value
+            details_changed = len(update["$set"]) > 1
+            if new_groups or details_changed:
                 ops.append(UpdateOne({"id": ex['id']}, update))
             if new_groups:
                 added_to_group += 1
-            else:
+            if details_changed:
+                updated += 1
+            if not new_groups and not details_changed:
                 unchanged += 1
             continue
         contact = Contact(
-            userId=current_user.userId, name=c.name or '', email=c.email or None, phone=phone,
+            userId=current_user.userId, name=(c.name or '').strip(), email=c.email or None, phone=phone,
+            company=(c.company or '').strip() or None,
             countryCode=c.countryCode or import_data.defaultCountryCode,
             dob=c.dob or None, anniversary=c.anniversary or None, groupIds=group_ids, notes=c.notes,
             sendBirthdayWish=c.sendBirthdayWish, sendAnniversaryWish=c.sendAnniversaryWish
@@ -447,9 +456,10 @@ async def bulk_import_contacts(
     
     duplicates_in_file = len(import_data.contacts) - len(errors) - len(rows)
     return {
-        "message": f"Import complete: {imported} new, {added_to_group} existing added to group, {unchanged} already there",
+        "message": f"Import complete: {imported} new, {added_to_group} existing added to group, {updated} updated, {unchanged} already there",
         "imported": imported,
         "addedToGroup": added_to_group,
+        "updated": updated,
         "skipped": unchanged,
         "duplicatesInFile": duplicates_in_file,
         "invalid": len(errors),

@@ -73,8 +73,9 @@ export const findColumns = (columns) => {
   const phoneCol = [/phone/i, /mobile/i, /whats\s*app/i, /number|contact/i]
     .map((re) => rest.find((c) => re.test(c)))
     .find(Boolean);
-  const nameCol = rest.find((c) => c !== phoneCol && /name/i.test(c));
-  return { phoneCol, nameCol, codeCol };
+  const companyCol = rest.find((c) => c !== phoneCol && /company|business|firm|organi[sz]ation/i.test(c));
+  const nameCol = rest.find((c) => c !== phoneCol && c !== companyCol && /name/i.test(c));
+  return { phoneCol, nameCol, codeCol, companyCol };
 };
 
 /**

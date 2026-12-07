@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Download, Loader2 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
 
@@ -14,19 +14,34 @@ import api from '../../utils/api';
 import { COUNTRY_OPTIONS, findColumns } from '../../utils/phoneValidator';
 
 const CHUNK_SIZE = 1000;
+export const SAMPLE_HEADERS = ['Name', 'Phone', 'Country Code', 'Company Name', 'Email', 'DOB', 'Anniversary'];
+const SAMPLE_ROWS = [
+  ['Ravi Kumar', '9876543210', '91', 'Sharma Traders', 'ravi@example.com', '1990-05-14', '2015-11-20'],
+  ['Ahmed Ali', '501234567', '971', 'Ali Electronics', '', '', ''],
+  ['John Smith', '+447911123456', '', 'Smith & Co', '', '', ''],
+];
+
+const downloadSample = () => {
+  const sheet = XLSX.utils.aoa_to_sheet([SAMPLE_HEADERS, ...SAMPLE_ROWS]);
+  sheet['!cols'] = SAMPLE_HEADERS.map(() => ({ wch: 18 }));
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, 'Contacts');
+  XLSX.writeFile(book, 'contacts_sample.xlsx');
+};
 const NEW_GROUP = '__new__';
 
 const readRows = async (file) => {
   const workbook = XLSX.read(await file.arrayBuffer());
   const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { raw: false });
   if (!rows.length) return { rows: [], codeCol: null };
-  const { phoneCol, nameCol, codeCol } = findColumns(Object.keys(rows[0]));
+  const { phoneCol, nameCol, codeCol, companyCol } = findColumns(Object.keys(rows[0]));
   if (!phoneCol) throw new Error('Could not find a phone column');
   const pick = (row, ...keys) => String(keys.map(k => row[k]).find(v => v !== undefined && v !== '') ?? '').trim();
   return {
     codeCol,
     rows: rows.map(row => ({
       name: nameCol ? String(row[nameCol] ?? '').trim() : '',
+      company: companyCol ? String(row[companyCol] ?? '').trim() : '',
       phone: String(row[phoneCol] ?? '').trim(),
       countryCode: codeCol ? String(row[codeCol] ?? '').trim() || undefined : undefined,
       email: pick(row, 'Email', 'email'),
@@ -75,7 +90,7 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
     if (groupId === NEW_GROUP && !newGroupName.trim()) { toast.error('Enter a name for the new group'); return; }
     try {
       const targetGroup = await resolveGroupId();
-      const totals = { imported: 0, addedToGroup: 0, skipped: 0, invalid: 0, duplicatesInFile: 0 };
+      const totals = { imported: 0, addedToGroup: 0, updated: 0, skipped: 0, invalid: 0, duplicatesInFile: 0 };
       setProgress(0);
       for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
         const res = await api.post('/contacts/bulk-import', {
@@ -88,6 +103,7 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
       }
       const parts = [`${totals.imported} new`];
       if (targetGroup) parts.push(`${totals.addedToGroup} existing added to group`);
+      if (totals.updated) parts.push(`${totals.updated} name/company updated`);
       if (totals.skipped) parts.push(`${totals.skipped} already there`);
       if (totals.invalid) parts.push(`${totals.invalid} invalid skipped`);
       toast.success(`Import done: ${parts.join(', ')}`);
@@ -106,10 +122,22 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
         <DialogHeader>
           <DialogTitle>Import Contacts</DialogTitle>
           <DialogDescription>
-            Excel/CSV with a Phone column. Optional: Name, Country Code, Email, DOB, Anniversary.
+            Excel/CSV with a Phone column. If a number is already saved, its name and company are updated from the new file.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
+          <div className="rounded-lg border bg-slate-50 p-3 space-y-2" data-testid="import-sample-headers">
+            <p className="text-xs font-medium text-slate-700">Column headers (only Phone is required):</p>
+            <div className="flex flex-wrap gap-1.5">
+              {SAMPLE_HEADERS.map(h => (
+                <span key={h} className={`text-xs px-2 py-0.5 rounded border bg-white ${h === 'Phone' ? 'border-emerald-500 text-emerald-700 font-medium' : 'text-slate-600'}`}>{h}</span>
+              ))}
+            </div>
+            <p className="text-xs text-slate-500">DOB / Anniversary as YYYY-MM-DD. Leave Country Code empty if the phone already has it.</p>
+            <Button type="button" variant="outline" size="sm" onClick={downloadSample} data-testid="download-sample-btn">
+              <Download className="w-4 h-4 mr-1" /> Download sample Excel
+            </Button>
+          </div>
           <div className="space-y-1.5">
             <Label>Add to group</Label>
             <select
@@ -152,7 +180,7 @@ const ImportContactsDialog = ({ open, onOpenChange, groups, defaultDial = '91', 
               <p className="text-sm font-medium mb-2">{rows.length} numbers ready to import</p>
               {rows.slice(0, 5).map((c, i) => (
                 <p key={i} className="text-xs text-slate-600">
-                  {c.name || '(no name)'} — {c.countryCode ? `${c.countryCode} ` : ''}{c.phone}
+                  {c.name || '(no name)'}{c.company ? ` (${c.company})` : ''} — {c.countryCode ? `${c.countryCode} ` : ''}{c.phone}
                 </p>
               ))}
               {rows.length > 5 && <p className="text-xs text-slate-400">…and {rows.length - 5} more</p>}

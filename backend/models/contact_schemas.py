@@ -25,6 +25,7 @@ class Contact(BaseModel):
     userId: str
     name: str
     email: Optional[str] = None
+    company: Optional[str] = None
     phone: str  # Phone number with country code
     countryCode: str = "+91"  # Default country code
     dob: Optional[str] = None  # Date of birth (YYYY-MM-DD format)
@@ -79,6 +80,7 @@ class ContactGroupUpdate(BaseModel):
 class ContactCreate(BaseModel):
     name: str
     email: Optional[str] = None
+    company: Optional[str] = None
     phone: str
     dob: Optional[str] = None  # YYYY-MM-DD
     anniversary: Optional[str] = None  # YYYY-MM-DD
@@ -92,6 +94,7 @@ class ContactCreate(BaseModel):
 class ContactUpdate(BaseModel):
     name: Optional[str] = None
     email: Optional[str] = None
+    company: Optional[str] = None
     phone: Optional[str] = None
     dob: Optional[str] = None
     anniversary: Optional[str] = None

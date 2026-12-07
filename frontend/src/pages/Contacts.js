@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { 
   Users, Plus, Search, Upload, Settings, Trash2, Edit2,
   Calendar, Gift, Heart, Phone, Mail, Filter, ChevronDown,
-  Loader2, AlertCircle, CheckCircle, FolderPlus, Tag
+  Loader2, AlertCircle, CheckCircle, FolderPlus, Tag, Building2
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -72,7 +72,7 @@ const Contacts = ({ user, onLogout }) => {
   const [editingContact, setEditingContact] = useState(null);
   const [editingGroup, setEditingGroup] = useState(null);
   const [contactForm, setContactForm] = useState({
-    name: '', email: '', phone: '', dob: '', anniversary: '',
+    name: '', email: '', company: '', phone: '', dob: '', anniversary: '',
     groupIds: [], notes: '', sendBirthdayWish: true, sendAnniversaryWish: true
   });
   const [groupForm, setGroupForm] = useState({ name: '', description: '', color: '#3B82F6' });
@@ -127,6 +127,7 @@ const Contacts = ({ user, onLogout }) => {
       setContactForm({
         name: contact.name || '',
         email: contact.email || '',
+        company: contact.company || '',
         phone: contact.phone || '',
         dob: contact.dob || '',
         anniversary: contact.anniversary || '',
@@ -138,7 +139,7 @@ const Contacts = ({ user, onLogout }) => {
     } else {
       setEditingContact(null);
       setContactForm({
-        name: '', email: '', phone: '', dob: '', anniversary: '',
+        name: '', email: '', company: '', phone: '', dob: '', anniversary: '',
         groupIds: [], notes: '', sendBirthdayWish: true, sendAnniversaryWish: true
       });
     }
@@ -425,6 +426,7 @@ const Contacts = ({ user, onLogout }) => {
                           </div>
                           <div className="flex flex-wrap gap-4 text-sm text-slate-500">
                             <span className="flex items-center"><Phone className="w-3 h-3 mr-1" />{contact.phone}</span>
+                            {contact.company && <span className="flex items-center" data-testid={`contact-company-${contact.id}`}><Building2 className="w-3 h-3 mr-1" />{contact.company}</span>}
                             {contact.email && <span className="flex items-center"><Mail className="w-3 h-3 mr-1" />{contact.email}</span>}
                             {contact.dob && <span className="flex items-center"><Gift className="w-3 h-3 mr-1 text-pink-500" />{formatDate(contact.dob)}</span>}
                             {contact.anniversary && <span className="flex items-center"><Heart className="w-3 h-3 mr-1 text-red-500" />{formatDate(contact.anniversary)}</span>}
@@ -508,6 +510,10 @@ const Contacts = ({ user, onLogout }) => {
                 <div className="col-span-2">
                   <Label>Phone *</Label>
                   <Input value={contactForm.phone} onChange={e => setContactForm({...contactForm, phone: e.target.value})} required placeholder="Phone number (country code will be added if missing)" data-testid="contact-phone-input" />
+                </div>
+                <div className="col-span-2">
+                  <Label>Company Name</Label>
+                  <Input value={contactForm.company} onChange={e => setContactForm({...contactForm, company: e.target.value})} placeholder="e.g. Sharma Traders" data-testid="contact-company-input" />
                 </div>
                 <div className="col-span-2">
                   <Label>Email</Label>
