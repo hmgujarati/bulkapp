@@ -457,10 +457,10 @@ const Contacts = ({ user, onLogout }) => {
                           <Button variant="ghost" size="sm" title="Import Excel into this group" onClick={() => openImport(group.id)} data-testid={`group-import-btn-${group.id}`}>
                             <Upload className="w-4 h-4" />
                           </Button>
-                          <Button variant="ghost" size="sm" onClick={() => handleOpenGroupDialog(group)}>
+                          <Button variant="ghost" size="sm" onClick={() => handleOpenGroupDialog(group)} data-testid={`group-edit-btn-${group.id}`}>
                             <Edit2 className="w-4 h-4" />
                           </Button>
-                          <Button variant="ghost" size="sm" className="text-red-500" onClick={() => handleDeleteGroup(group.id)}>
+                          <Button variant="ghost" size="sm" className="text-red-500" onClick={() => handleDeleteGroup(group.id)} data-testid={`group-delete-btn-${group.id}`}>
                             <Trash2 className="w-4 h-4" />
                           </Button>
                         </div>
@@ -483,11 +483,11 @@ const Contacts = ({ user, onLogout }) => {
               <div className="grid grid-cols-2 gap-3">
                 <div className="col-span-2">
                   <Label>Name *</Label>
-                  <Input value={contactForm.name} onChange={e => setContactForm({...contactForm, name: e.target.value})} required />
+                  <Input value={contactForm.name} onChange={e => setContactForm({...contactForm, name: e.target.value})} required data-testid="contact-name-input" />
                 </div>
                 <div className="col-span-2">
                   <Label>Phone *</Label>
-                  <Input value={contactForm.phone} onChange={e => setContactForm({...contactForm, phone: e.target.value})} required placeholder="Phone number (country code will be added if missing)" />
+                  <Input value={contactForm.phone} onChange={e => setContactForm({...contactForm, phone: e.target.value})} required placeholder="Phone number (country code will be added if missing)" data-testid="contact-phone-input" />
                 </div>
                 <div className="col-span-2">
                   <Label>Email</Label>

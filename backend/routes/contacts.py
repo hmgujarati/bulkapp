@@ -13,6 +13,7 @@ from models.contact_schemas import (
 from utils.auth import get_current_user
 from utils.database import db
 from utils.helpers import normalize_phone_number
+import phonenumbers
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,13 @@ def normalize_phone(phone: str, default_country_code: str = "+91", row_country_c
             return candidate
         return normalize_phone_number('+' + cc + digits)
     return normalize_phone_number(raw, default_country_code)
+
+
+def is_deliverable(e164: str) -> bool:
+    try:
+        return phonenumbers.is_valid_number(phonenumbers.parse(e164, None))
+    except phonenumbers.NumberParseException:
+        return False
 
 
 async def _owned_group_ids(user_id: str, group_ids) -> List[str]:
@@ -262,8 +270,8 @@ async def create_contact(
     
     # Normalize phone number
     normalized_phone = normalize_phone(contact_data.phone, default_code, contact_data.countryCode)
-    if not normalized_phone:
-        raise HTTPException(status_code=400, detail="Invalid phone number")
+    if not normalized_phone or not is_deliverable(normalized_phone):
+        raise HTTPException(status_code=400, detail="Invalid phone number — check the number and its country code")
     group_ids = await _owned_group_ids(current_user.userId, contact_data.groupIds)
     
     contact = Contact(
@@ -357,7 +365,7 @@ async def bulk_import_contacts(
     errors, rows = [], {}
     for idx, c in enumerate(import_data.contacts):
         phone = normalize_phone(c.phone, import_data.defaultCountryCode, c.countryCode)
-        if not phone or len(re.sub(r'\D', '', phone)) < 7:
+        if not phone or not is_deliverable(phone):
             errors.append(f"Row {idx + 1}: invalid phone '{c.phone}'")
             continue
         rows.setdefault(phone, c)  # repeated number inside the file -> first row wins

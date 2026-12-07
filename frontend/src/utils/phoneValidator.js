@@ -29,8 +29,9 @@ export const dialCodeFor = (iso) => {
  * number of the selected country (so 10-digit Indian numbers get +91).
  */
 export const normalizePhone = (raw, countryIso = 'IN') => {
-  const cleaned = String(raw ?? '').replace(/[^\d+]/g, '');
-  if (!cleaned) return null;
+  // 00 is the international access prefix — it means "+"
+  const cleaned = String(raw ?? '').replace(/[^\d+]/g, '').replace(/^00/, '+');
+  if (!cleaned || cleaned === '+') return null;
 
   // A local number of the selected country wins over a coincidental
   // international match (e.g. 5012345678 in AE is not Belize).

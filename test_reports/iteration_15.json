@@ -1,0 +1,38 @@
+{
+  "summary": "Tested multi-group contacts end to end (backend + UI) as qatest. Backend: 8/8 new pytest cases pass (bulk import into a group with mixed country codes, re-import into a 2nd group adds the group without making a duplicate, group recipients removes duplicates, 400 when no owned group, search '+971', contact create/update groupIds, a campaign scheduled for 2030 keeps +971/+44/+1/+91, deleting a group keeps its contacts). The legacy test_phone_normalization.py script also passes. The migration left 0 contacts with the old groupId field. UI: creating groups, the import icon on a group card (group preselected), the import dialog (group select, '+ Create new group…', country select, preview, toast summary), importing the same file into a 2nd group (1 new, 3 existing added to group), both group badges on a contact, the group filter, group toggle chips in the add/edit dialog (add and remove persist), deleting a group (contacts stay), the Send page Contact Groups tab (2 overlapping groups: 'Loaded 8 contacts from 2 group(s) — 3 duplicate number(s) removed', table shows +91/+971/+44/+1), scheduling a 2030 campaign (8 recipients with their own codes), and group counts unchanged afterwards all work. Send page regression: Excel with a Country Code column applies it; Excel without a code column works; Text input works; Remove Duplicates works; 'Re-check with +XX' re-codes local numbers. ONE BUG: on the Send page (Excel upload and Text input), numbers written with a 00 prefix (e.g. 00971502248213) are flagged invalid and dropped, because the frontend normalizePhone has no 00 handling. Contacts import is not affected because the backend handles 00.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/contacts/bulk-import", "issue": "Numbers that are not valid (e.g. '+97150214821', 11 digits, too short for UAE) are still saved through the last-resort fallback in normalize_phone_number. Loading that group on the Send page then drops them as invalid in the frontend, so counts differ between Contacts and Send. Consider checking phonenumbers.is_valid_number on import and listing these as invalid."},
+      {"endpoint": "PUT /api/contacts/{id}", "issue": "Phone re-normalization ignores a per-contact countryCode (only the settings default is used). Not reachable from the UI today."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "phoneValidator.normalizePhone (Send page Excel/Text input)", "issue": "'00971502248213' becomes null (invalid) and is removed. Repro: Text Input -> '00971502248213' -> Parse -> it appears in the invalid-numbers alert. The same happens with the send.xlsx row and the Country Code column. Fix: in normalizePhone, turn a leading '00' into '+' before parsing (e.g. cleaned = cleaned.replace(/^00/, '+')). The import dialog hint says 00971… is kept, and the backend does keep it.", "selector": "[data-testid=invalid-numbers-alert]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Contacts dialogs/cards", "issues": ["The Name/Phone inputs in the Add/Edit Contact dialog and the edit/delete buttons on group cards have no data-testid (only group-import-btn does)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_contact_groups_multi.py", "/app/test_reports/pytest/iter15_groups.xml"],
+  "action_items": [
+    "Fix frontend/src/utils/phoneValidator.js normalizePhone so a 00 prefix counts as an international prefix (00971... -> +971...). It affects Send page Excel upload, Text input and Re-check.",
+    "(Minor) bulk-import: list numbers that are not valid as invalid instead of saving them through the fallback.",
+    "(Minor) Add data-testids to the contact dialog name/phone inputs and the group card edit/delete buttons."
+  ],
+  "critical_code_review_comments": [
+    "phoneValidator.normalizePhone: no '00' handling ('+00971...' fails to parse), while the backend helper does handle it. The frontend and backend rules differ.",
+    "Contacts.js is 716 lines, over the 700-line guideline. Consider splitting out the Groups tab and the contact dialog.",
+    "get_contact_groups uses to_list(100) for both groups and counts. Users with more than 100 groups would see missing groups and counts.",
+    "get_group_recipients streams every contact with no cap. This is fine for now, but a very large set of groups produces a large response."
+  ],
+  "updated_files": ["/app/backend/tests/test_contact_groups_multi.py"],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "~95% (all flows pass; 00-prefix numbers dropped on Send page)"},
+  "seed_data_creation": "None kept. All TEST_ groups (TEST_UI_GA/GB/GC, pytest TEST_A/B), contacts (by id) and campaigns (TEST_UI_groups_campaign and the pytest campaign) were deleted. 'TEST_Group_076768' was already there from March and was left untouched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_contact_groups_multi.py -p no:xdist -o addopts=''. It uses random number suffixes and cleans up by id. UI test files were made in /tmp/qa with openpyxl. The Send page file input is inside [data-testid=recipient-uploader]. Contact dialog inputs have no testids: use dialog input nth(0) and the 'Phone number' placeholder. To retest the bug: Text Input with '00971502248213' should show +971502248213, not land in invalid-numbers-alert.",
+  "rca of the issue": "normalizePhone in phoneValidator.js strips non-digits but keeps '+'. For '00971…' it first tries a national parse (fails for IN), then adds '+' to get '+00971…', which libphonenumber rejects. So it returns null and processRecipients puts the number in the invalid list. Mitigation: replace a leading '00' with '+' before parsing."
+}
